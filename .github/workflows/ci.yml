@@ -26,7 +26,7 @@ jobs:
 
       - run: npm ci
 
-      # The build plus the PDF and start-up checks, which use the runner's Chrome.
+      # The build plus the PDF and UI checks, which use the runner's Chrome.
       - run: npm run check:all
 
   # The committed marker table and the printed boards must match the pinned OpenCV.

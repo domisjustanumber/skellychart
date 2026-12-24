@@ -114,6 +114,10 @@ export const S = {
         'This chart was made by a newer version (v={{theirs}}) than this generator (v={{ours}}). The sheet layout or labels may not match what FreeMoCap produced.',
     qrSquareSnapped:
         'This link’s square length ({{theirs}} mm) cannot print on {{paper}}, so the nearest size that can ({{ours}} mm) is shown. Check the square size on your printed chart.',
+    qrSquareNearest:
+        'This link’s square length is {{theirs}} mm, but the nearest this app can make is {{ours}} mm, so that is shown. Check the square size on your printed chart.',
+    qrGridOutOfRange:
+        'This link’s board ({{theirs}} squares) is outside the {{min}} to {{max}} squares a side this app can make, so {{ours}} is shown instead.',
     qrGridClamped:
         'This link’s board ({{theirs}} squares) needs more ArUco markers than the dictionary holds ({{markers}}), so its markers cannot be detected; the largest board that fits ({{ours}}) is shown instead.',
     printWith: 'Print with',
@@ -124,6 +128,7 @@ export const S = {
     shopModeSnapped: 'Squares shrank from {{from}} mm to {{to}} mm so the chart fits a print-shop board.',
     homeModeSnapped:
         'Squares shrank from {{from}} mm to {{to}} mm, the largest {{paper}} prints. Switch back to Print shop to return to {{from}} mm.',
+    modeSquareGrew: 'Squares grew from {{from}} mm to {{to}} mm: the size you set, or the nearest that fits here.',
     shopSize: 'Board size',
     shopUnits: 'Units',
     shopSizeGroupIn: 'Inch sizes',

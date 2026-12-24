@@ -11,6 +11,7 @@ import {
     printedLayout,
     resolveDistancePrintPlan,
     snapSquareMm,
+    workingDistanceMinSquareMm,
     workingDistanceTierFromSquareLengthMm,
     type WorkingDistanceTierId,
 } from '../print/charucoLayout.js';
@@ -18,7 +19,7 @@ import {paperById, type PaperId} from '../print/papers.js';
 import type {PrintedChart} from '../print/svgDocument.js';
 import type {LinkTarget, PrintMode, ShopPrintOptions, ShopSizeId, ShopUnit} from '../print/charucoDocUrl.js';
 import {SHOP_SQUARE_MM_MAX, shopUnitForRegion} from '../print/shopSizes.js';
-import {maxShopGridForSquare, resolveShopDistancePlan, shopSheetLayout, snapShopSquareMm} from '../print/shopLayout.js';
+import {maxShopGridForSquare, maxShopSquareMm, resolveShopDistancePlan, shopSheetLayout, snapShopSquareMm} from '../print/shopLayout.js';
 import {defaultPaperId, defaultRegion, prefersImperialUnits} from './locale.js';
 
 /** Imperial units in the UI copy (distances, chart sizes, people's heights); the locale is read once. */
@@ -32,7 +33,13 @@ interface AppState {
     paperId: PaperId;
     /** Home only: whether a single-sheet chart carries the origin banner (else just the header line). */
     banner: boolean;
+    /** The square length that prints: the wanted one, or the nearest that the paper or board size allows. */
     squareMm: number;
+    /**
+     * The square length last set by the user, a preset or a link, and its distance. Paper, mode and board-size
+     * changes fit `squareMm` to it again ({@link showSquare}), so that going back restores it.
+     */
+    wanted: {squareMm: number; distanceId: WorkingDistanceTierId};
     squaresX: number;
     squaresY: number;
     autoGrid: boolean;
@@ -74,6 +81,7 @@ export const state: AppState = {
     banner: true,
     // Placeholders until boot() applies the distance preset (npm run check:presets checks every one prints).
     squareMm: 54,
+    wanted: {squareMm: 54, distanceId: DEFAULT_WORKING_DISTANCE},
     squaresX: 5,
     squaresY: 3,
     autoGrid: true,
@@ -101,6 +109,7 @@ export function applyAutoPreset(): void {
             state.squaresY = shopPlan.squaresY;
             state.squareMm = shopPlan.squareMm;
             state.shopSizeId = shopPlan.sizeId;
+            wantShownSquare();
         }
         return;
     }
@@ -111,6 +120,7 @@ export function applyAutoPreset(): void {
         state.squaresX = plan.squaresX;
         state.squaresY = plan.squaresY;
         state.squareMm = maxSq;
+        wantShownSquare();
     }
 }
 
@@ -187,6 +197,11 @@ export function chartPageCount(tiling: ReturnType<typeof effectiveTiling>): numb
     return tiling?.pageCount ?? 1;
 }
 
+/** Makes the square length that shows the wanted one: the user, a preset or a link just set it. */
+export function wantShownSquare(): void {
+    state.wanted = {squareMm: state.squareMm, distanceId: state.distanceId};
+}
+
 /**
  * Square length is the distance slider: the distance drop-down only presets it, so when the square moves
  * into another band the drop-down follows instead of blocking it.
@@ -198,6 +213,26 @@ export function setSquareFollowingBand(squareMm: number): void {
         state.distanceId = bandAfter;
     }
     state.squareMm = squareMm;
+    wantShownSquare();
+}
+
+/** Shows `squareMm`, the wanted square length as fitted to a paper or board size, at its distance. */
+export function showSquare(squareMm: number): void {
+    const {wanted} = state;
+    const band = workingDistanceTierFromSquareLengthMm(squareMm);
+    state.distanceId = band === workingDistanceTierFromSquareLengthMm(wanted.squareMm) ? wanted.distanceId : band;
+    state.squareMm = squareMm;
+}
+
+/**
+ * The wanted square length fitted to a print-shop size: in its distance's band if the size allows, else the
+ * largest the size prints (`belowBand`). `null` if the grid does not fit the size at any square length.
+ */
+export function fitSquareToShopSize(sizeId: ShopSizeId): {squareMm: number; belowBand: boolean} | null {
+    const {squaresX, squaresY, wanted} = state;
+    const inBand = snapShopSquareMm(wanted.squareMm, squaresX, squaresY, sizeId, workingDistanceMinSquareMm(wanted.distanceId));
+    const squareMm = inBand ?? maxShopSquareMm(squaresX, squaresY, sizeId);
+    return squareMm === null ? null : {squareMm, belowBand: inBand === null};
 }
 
 /**

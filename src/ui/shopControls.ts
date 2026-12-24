@@ -2,7 +2,6 @@
  * The print-shop controls: board size, unit, bleed and crop marks, the page-size readout, the order note
  * for the shop and the one-line summary of the board.
  */
-import {workingDistanceMinSquareMm} from '../print/charucoLayout.js';
 import {shopStandardBleedMm, type ShopSizeId} from '../print/charucoDocUrl.js';
 import {
     bleedMmForUnit,
@@ -16,8 +15,8 @@ import {
     shopSizeGroups,
     shopSizeOptionLabel,
 } from '../print/shopSizes.js';
-import {maxShopSquareMm, shopQuietZoneMm, snapShopSquareMm} from '../print/shopLayout.js';
-import {applyAutoPreset, IMPERIAL, setSquareFollowingBand, shopLayoutNow, state, storeShopOptions} from './appState.js';
+import {maxShopSquareMm, shopQuietZoneMm} from '../print/shopLayout.js';
+import {applyAutoPreset, fitSquareToShopSize, IMPERIAL, shopLayoutNow, showSquare, state, storeShopOptions} from './appState.js';
 import {byId} from './dom.js';
 import {chartSizeVars, distanceLabel, interpolate, S} from './strings.js';
 
@@ -216,20 +215,16 @@ export function wireShopControls(hooks: ShopControlHooks): void {
         hooks.clearTransientNotices();
         state.shopSizeId = sizeId;
         // Keep the board; re-fit only the square, staying in the working distance's band if the size allows.
-        const bandMin = workingDistanceMinSquareMm(state.distanceId);
-        let squareMm = snapShopSquareMm(state.squareMm, state.squaresX, state.squaresY, sizeId, bandMin);
-        if (squareMm === null) {
-            squareMm = maxShopSquareMm(state.squaresX, state.squaresY, sizeId);
-            if (squareMm !== null) {
-                shopSizeHint = interpolate(S.shopSizeBandHint, {
-                    distance: distanceLabel(state.distanceId, IMPERIAL),
-                    size: shopSizeById(sizeId).name,
-                    mm: squareMm,
-                });
-            }
+        const fit = fitSquareToShopSize(sizeId);
+        if (fit?.belowBand) {
+            shopSizeHint = interpolate(S.shopSizeBandHint, {
+                distance: distanceLabel(state.wanted.distanceId, IMPERIAL),
+                size: shopSizeById(sizeId).name,
+                mm: fit.squareMm,
+            });
         }
-        if (squareMm !== null) {
-            setSquareFollowingBand(squareMm);
+        if (fit) {
+            showSquare(fit.squareMm);
         }
         hooks.syncUi();
     });

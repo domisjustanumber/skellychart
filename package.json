@@ -20,11 +20,11 @@
     "check:glyphs": "tsx scripts/generate-glyph-outlines.ts --check",
     "check:home-pdf": "tsx scripts/check-home-pdf.ts",
     "check:shop-pdf": "tsx scripts/check-shop-pdf.ts",
-    "check:startup": "tsx scripts/check-startup.ts",
+    "check:ui": "tsx scripts/check-ui.ts",
     "prebuild": "npm run check:version",
     "build": "npm run check:presets && npm run check:banner && npm run check:links && npm run check:glyphs && npm run check:shop && npm run check:golden && tsc -b && vite build",
     "postbuild": "npm run check:dist",
-    "check:all": "npm run build && npm run check:home-pdf && npm run check:shop-pdf && npm run check:startup",
+    "check:all": "npm run build && npm run check:home-pdf && npm run check:shop-pdf && npm run check:ui",
     "preview": "vite preview"
   },
   "devDependencies": {

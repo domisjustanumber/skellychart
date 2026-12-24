@@ -10,7 +10,7 @@ import {
 } from '../print/charucoLayout.js';
 import {gridFeasibility} from '../print/feasibilityRules.js';
 import {printedSheetCount} from '../print/tiling.js';
-import {chartPageCount, effectiveTiling, IMPERIAL, paperDims, state} from './appState.js';
+import {chartPageCount, effectiveTiling, IMPERIAL, paperDims, state, wantShownSquare} from './appState.js';
 import {byId} from './dom.js';
 import {chartSizeVars, distanceLabel, interpolate, S, sheetsShort} from './strings.js';
 
@@ -48,6 +48,7 @@ function stepPages(which: PageStepTarget, hooks: PageStepperHooks): boolean {
     }
     hooks.takeOverBoard();
     state.squareMm = target.squareMm;
+    wantShownSquare();
     hooks.scheduleSyncUi();
     return true;
 }

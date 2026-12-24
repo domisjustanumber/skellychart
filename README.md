@@ -32,7 +32,7 @@ Serve `dist/` with any static file host; Vite is configured with `base: './'` fo
 
 - **`npm run check:home-pdf`** (`scripts/check-home-pdf.ts`): saves home PDFs from the app itself and checks that the assembly guide comes first, the pages are the size of the paper, print scaling is off, and every black square is exactly its size and in its place.
 - **`npm run check:shop-pdf`** (`scripts/check-shop-pdf.ts`): builds print-shop PDFs and checks their page boxes, crop marks, CMYK colours, that they carry no fonts, and their link.
-- **`npm run check:startup`** (`scripts/check-startup.ts`): the app works when the browser blocks site storage, only a chart link brings up the scan card, a reload keeps the distance preset, and a chart has its logo when the logo file cannot be downloaded.
+- **`npm run check:ui`** (`scripts/check-ui.ts`): the app works when the browser blocks site storage, only a chart link brings up the scan card, a reload keeps the distance preset, a chart has its logo when the logo file cannot be downloaded, the square length set comes back after a change of paper, mode or board size, and a link that opens a different board says so.
 
 ## Pull requests and dependencies
 

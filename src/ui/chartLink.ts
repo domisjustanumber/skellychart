@@ -9,7 +9,6 @@ import {
     BOARD_MARKERS_MAX,
     boardGridAxisMax,
     CHARUCO_SQUARE_MM_MIN,
-    snapSquareMm,
     workingDistanceTierFromSquareLengthMm,
     type WorkingDistanceTierId,
 } from '../print/charucoLayout.js';
@@ -22,7 +21,7 @@ import {
 } from '../print/charucoDocUrl.js';
 import {SHOP_SQUARE_MM_MAX, shopSizeById} from '../print/shopSizes.js';
 import {shopSheetLayout, smallestFittingShopSize} from '../print/shopLayout.js';
-import {clampInt, linkTarget, paperDims, setSquareFollowingBand, state} from './appState.js';
+import {clampInt, linkTarget, showSquare, snapSquareForMode, state, wantShownSquare} from './appState.js';
 import {byId} from './dom.js';
 import {PREVIEW_DEBOUNCE_IDLE_MS} from './preview.js';
 import {FREEMOCAP_CALIBRATION_DOCS_MULTI_CAM_URL, interpolate, paperLabel, S} from './strings.js';
@@ -31,8 +30,8 @@ import {FREEMOCAP_CALIBRATION_DOCS_MULTI_CAM_URL, interpolate, paperLabel, S} fr
 let qrVersionBannerMessage: string | null = null;
 
 /**
- * Square length (mm) a chart link asked for that could not print on the current paper. A paper change
- * re-fits from it (so switching to the chart's paper restores it) until the user moves a board control.
+ * Square length (mm) a chart link asked for that is not the one shown, for the notice about it. Dropped once it
+ * shows, or when the user moves a board control.
  */
 let linkSquareMm: number | null = null;
 
@@ -185,44 +184,39 @@ export function applyQrQueryFromLocation(): void {
         if (parsed.squaresY !== null) {
             state.squaresY = clampInt(parsed.squaresY, BOARD_GRID_MIN, BOARD_GRID_MAX);
         }
+        const theirs = `${parsed.squaresX ?? state.squaresX} × ${parsed.squaresY ?? state.squaresY}`;
+        const inRange = theirs === `${state.squaresX} × ${state.squaresY}`;
         // Older generators let a board outgrow the marker dictionary; keep X and end-stop Y as the slider does.
-        const linkedSquaresY = state.squaresY;
         state.squaresY = Math.min(state.squaresY, boardGridAxisMax(state.squaresX));
-        if (state.squaresY !== linkedSquaresY) {
-            warnings.push(
-                interpolate(S.qrGridClamped, {
-                    theirs: `${state.squaresX} × ${linkedSquaresY}`,
-                    ours: `${state.squaresX} × ${state.squaresY}`,
-                    markers: BOARD_MARKERS_MAX,
-                }),
-            );
+        const ours = `${state.squaresX} × ${state.squaresY}`;
+        if (!inRange) {
+            warnings.push(interpolate(S.qrGridOutOfRange, {theirs, ours, min: BOARD_GRID_MIN, max: BOARD_GRID_MAX}));
+        } else if (theirs !== ours) {
+            warnings.push(interpolate(S.qrGridClamped, {theirs, ours, markers: BOARD_MARKERS_MAX}));
         }
         if (parsed.paperId !== null) {
             state.paperId = parsed.paperId;
         }
         state.banner = parsed.banner;
-        if (parsed.printMode === 'shop') {
-            applyShopLink(parsed, warnings);
-        }
-    }
-    if (state.mode !== 'shop' && (parsed.squaresX !== null || parsed.squaresY !== null || parsed.squareLengthMm !== null)) {
-        const pd = paperDims();
         if (parsed.squareLengthMm !== null) {
-            state.squareMm = Math.round(parsed.squareLengthMm);
-        }
-        const linkedSquareMm = state.squareMm;
-        const snapped = snapSquareMm(state.squareMm, state.squaresX, state.squaresY, pd.wMm, pd.hMm, state.banner);
-        if (snapped !== null) {
-            state.squareMm = snapped;
+            state.squareMm = clampInt(parsed.squareLengthMm, CHARUCO_SQUARE_MM_MIN, SHOP_SQUARE_MM_MAX);
         }
         // A link is not a slider: pick the largest distance whose minimum this square length meets.
         state.distanceId = workingDistanceTierFromSquareLengthMm(state.squareMm);
-        linkSquareMm = state.squareMm !== linkedSquareMm ? linkedSquareMm : null;
+        wantShownSquare();
+        if (parsed.printMode === 'shop') {
+            applyShopLink(parsed, warnings);
+        }
+        if (state.mode !== 'shop') {
+            refitSquareToPaper();
+        }
+        linkSquareMm = parsed.squareLengthMm === state.squareMm ? null : parsed.squareLengthMm;
     }
     // A reloaded preset stays one, at its own distance (its square length can also meet a longer one's minimum).
     if (parsed.squaresX !== null && entry?.skPreset) {
         state.autoGrid = true;
         state.distanceId = entry.skPreset;
+        wantShownSquare();
     }
 
     qrVersionBannerMessage = warnings.length ? warnings.join(' ') : null;
@@ -247,10 +241,6 @@ function applyShopLink(parsed: ReturnType<typeof parseCharucoQrSearchParams>, wa
         state.shopBleed = isStd ? 'std' : bleed;
         state.shopCropMarks = cropMarks;
     }
-    if (parsed.squareLengthMm !== null) {
-        state.squareMm = clampInt(parsed.squareLengthMm, CHARUCO_SQUARE_MM_MIN, SHOP_SQUARE_MM_MAX);
-    }
-    state.distanceId = workingDistanceTierFromSquareLengthMm(state.squareMm);
     const {squaresX, squaresY, squareMm} = state;
     if (parsed.shopSize && shopSheetLayout(squaresX, squaresY, squareMm, parsed.shopSize.id)) {
         state.mode = 'shop';
@@ -282,15 +272,15 @@ export function forgetLinkSquare(): void {
 
 export function syncQrVersionBanner(): void {
     const el = byId('qrVersionBanner');
-    const snapNotice =
-        linkSquareMm === null
-            ? null
-            : interpolate(S.qrSquareSnapped, {
-                  theirs: linkSquareMm,
-                  ours: state.squareMm,
-                  paper: paperLabel(state.paperId),
-              });
-    const message = [qrVersionBannerMessage, snapNotice].filter((m) => m !== null).join(' ');
+    let squareNotice: string | null = null;
+    if (linkSquareMm !== null && linkSquareMm !== state.squareMm) {
+        const sizes = {theirs: linkSquareMm, ours: state.squareMm};
+        squareNotice =
+            state.squareMm === state.wanted.squareMm
+                ? interpolate(S.qrSquareNearest, sizes)
+                : interpolate(S.qrSquareSnapped, {...sizes, paper: paperLabel(state.paperId)});
+    }
+    const message = [qrVersionBannerMessage, squareNotice].filter((m) => m !== null).join(' ');
     if (message) {
         el.textContent = message;
         el.classList.remove('hidden');
@@ -300,19 +290,13 @@ export function syncQrVersionBanner(): void {
     }
 }
 
-/**
- * After a paper or banner change, keep the board the user set (or opened from a link); re-fit only the
- * square length, from the link's own size while it is still pending, so the chart's paper restores it
- * exactly.
- */
+/** After a paper or banner change, keep the board and fit the wanted square length to the sheets again. */
 export function refitSquareToPaper(): void {
-    const pd = paperDims();
-    const wanted = linkSquareMm ?? state.squareMm;
-    const snapped = snapSquareMm(wanted, state.squaresX, state.squaresY, pd.wMm, pd.hMm, state.banner);
+    const snapped = snapSquareForMode(state.wanted.squareMm);
     if (snapped !== null) {
-        setSquareFollowingBand(snapped);
+        showSquare(snapped);
     }
-    if (linkSquareMm !== null && state.squareMm === linkSquareMm) {
+    if (state.squareMm === linkSquareMm) {
         linkSquareMm = null;
     }
     syncQrVersionBanner();

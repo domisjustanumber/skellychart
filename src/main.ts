@@ -17,8 +17,7 @@ import {isPaperId, PAPERS} from './print/papers.js';
 import {printedSheetCount} from './print/tiling.js';
 import {perfLog} from './print/perfDebug.js';
 import type {PrintMode, ShopSizeId} from './print/charucoDocUrl.js';
-import {SHOP_SQUARE_MM_MAX} from './print/shopSizes.js';
-import {shopSheetLayout, smallestFittingShopSize} from './print/shopLayout.js';
+import {smallestFittingShopSize} from './print/shopLayout.js';
 import {
     applyThemePreference,
     getStoredPreference,
@@ -39,10 +38,12 @@ import {
 import {
     applyAutoPreset,
     effectiveTiling,
+    fitSquareToShopSize,
     IMPERIAL,
     setGridSize,
     setSquareFollowingBand,
     shopLayoutNow,
+    showSquare,
     snapSquareForMode,
     squareSliderMaxMm,
     state,
@@ -62,7 +63,7 @@ import {
 } from './ui/chartLink.js';
 import {initDevQrLinkTargetUi, syncDevQrLinkTargetUi} from './ui/devQrLinkTarget.js';
 
-/** Shown under the mode toggle after a mode switch (refused, or the square shrank); cleared by the next change. */
+/** Shown under the mode toggle after a mode switch (refused, or the square changed); cleared by the next change. */
 let modeNotice: string | null = null;
 
 function clearTransientNotices(): void {
@@ -71,13 +72,28 @@ function clearTransientNotices(): void {
 }
 
 /**
- * The board on a print-shop size: its own square if some size takes it, else the largest smaller square
- * in its distance band that one does. `null` if none does.
+ * The print-shop board left for home paper; `squareMm` is its wanted square length. Switching back with the
+ * board untouched restores its size.
+ */
+let shopBoardBeforeHome: {squaresX: number; squaresY: number; squareMm: number; sizeId: ShopSizeId} | null = null;
+
+/**
+ * The board on a print-shop size: the size it was left on if it is still the same board, else at its wanted
+ * square if some size takes it, else at the largest smaller square in its distance band that one does. `null` if
+ * none does.
  */
 function shopFitForBoard(): {squareMm: number; sizeId: ShopSizeId} | null {
-    const bandMin = Math.min(workingDistanceMinSquareMm(state.distanceId), state.squareMm);
-    for (let squareMm = Math.min(state.squareMm, SHOP_SQUARE_MM_MAX); squareMm >= bandMin; squareMm--) {
-        const sizeId = smallestFittingShopSize(state.squaresX, state.squaresY, squareMm, state.shopUnit);
+    const {squaresX, squaresY, wanted} = state;
+    const back = shopBoardBeforeHome;
+    if (back && back.squaresX === squaresX && back.squaresY === squaresY && back.squareMm === wanted.squareMm) {
+        const fit = fitSquareToShopSize(back.sizeId);
+        if (fit) {
+            return {squareMm: fit.squareMm, sizeId: back.sizeId};
+        }
+    }
+    const bandMin = Math.min(workingDistanceMinSquareMm(wanted.distanceId), wanted.squareMm);
+    for (let squareMm = wanted.squareMm; squareMm >= bandMin; squareMm--) {
+        const sizeId = smallestFittingShopSize(squaresX, squaresY, squareMm, state.shopUnit);
         if (sizeId) {
             return {squareMm, sizeId};
         }
@@ -86,75 +102,51 @@ function shopFitForBoard(): {squareMm: number; sizeId: ShopSizeId} | null {
 }
 
 /**
- * The print-shop board left for home paper, when the square had to shrink to print there. Switching back
- * with the board untouched restores its square and size.
- */
-let shopBoardBeforeHome: {squaresX: number; squaresY: number; homeSquareMm: number; squareMm: number; sizeId: ShopSizeId} | null =
-    null;
-
-/**
  * Switches between "My printer" and "Print shop". X, Y and the distance never change without telling the
- * user: entering print-shop mode keeps the board on the smallest size that fits it, shrinks the square
- * within its band if it must (with a notice), or refuses (with a message). Leaving it keeps the square if
- * the home paper prints it, else the nearest that does (with a notice).
+ * user: the wanted square is fitted to the other mode's sheets again, with a notice when what shows changes.
+ * Entering print-shop mode puts the board on the smallest size that fits it, shrinks the square within its
+ * band if it must, or refuses (with a message).
  */
 function setMode(mode: PrintMode): void {
     if (mode === state.mode) {
         return;
     }
     clearTransientNotices();
-    const back = shopBoardBeforeHome;
-    shopBoardBeforeHome = null;
-    if (
-        mode === 'shop' &&
-        !state.autoGrid &&
-        back &&
-        back.squaresX === state.squaresX &&
-        back.squaresY === state.squaresY &&
-        back.homeSquareMm === state.squareMm &&
-        shopSheetLayout(state.squaresX, state.squaresY, back.squareMm, back.sizeId)
-    ) {
-        setSquareFollowingBand(back.squareMm);
-        state.shopSizeId = back.sizeId;
-    } else if (mode === 'shop' && !state.autoGrid) {
+    const shownMm = state.squareMm;
+    if (mode === 'shop' && !state.autoGrid) {
         const fit = shopFitForBoard();
         if (!fit) {
             modeNotice = S.shopModeNoFit;
             syncUi();
             return;
         }
-        if (fit.squareMm !== state.squareMm) {
-            modeNotice = interpolate(S.shopModeSnapped, {from: state.squareMm, to: fit.squareMm});
-        }
-        state.squareMm = fit.squareMm;
         state.shopSizeId = fit.sizeId;
+        showSquare(fit.squareMm);
+    } else if (mode === 'home' && state.shopSizeId) {
+        const {squaresX, squaresY, wanted, shopSizeId: sizeId} = state;
+        shopBoardBeforeHome = {squaresX, squaresY, squareMm: wanted.squareMm, sizeId};
     }
-    const shopBoard = {squareMm: state.squareMm, sizeId: state.shopSizeId};
     state.mode = mode;
-    if (mode === 'home' && !state.autoGrid) {
-        // Print-shop squares may be larger than home paper allows; keep the nearest that prints.
-        const snapped = snapSquareForMode(state.squareMm);
-        if (snapped !== null && snapped !== shopBoard.squareMm) {
-            modeNotice = interpolate(S.homeModeSnapped, {from: shopBoard.squareMm, to: snapped, paper: paperLabel(state.paperId)});
-            if (shopBoard.sizeId) {
-                shopBoardBeforeHome = {
-                    squaresX: state.squaresX,
-                    squaresY: state.squaresY,
-                    homeSquareMm: snapped,
-                    squareMm: shopBoard.squareMm,
-                    sizeId: shopBoard.sizeId,
-                };
-            }
-            setSquareFollowingBand(snapped);
+    if (state.autoGrid) {
+        // An untouched preset follows the mode: home paper's, or the print-shop board's.
+        applyAutoPreset();
+    } else {
+        if (mode === 'home') {
+            // Print-shop squares may be larger than home paper allows; show the nearest that prints.
+            refitSquareToPaper();
+        }
+        const change = {from: shownMm, to: state.squareMm, paper: paperLabel(state.paperId)};
+        if (change.to < change.from) {
+            modeNotice = interpolate(mode === 'shop' ? S.shopModeSnapped : S.homeModeSnapped, change);
+        } else if (change.to > change.from) {
+            modeNotice = interpolate(S.modeSquareGrew, change);
         }
     }
-    // An untouched preset follows the mode: home paper's, or the print-shop board's.
-    applyAutoPreset();
     forgetLinkSquare();
     syncUi({previewDelayMs: 0});
 }
 
-/** The user took over the board: the distance preset no longer sets it, and a link's square is forgotten. */
+/** The user took over the board: the distance preset no longer sets it, and a link's notice goes. */
 function takeOverBoard(): void {
     state.autoGrid = false;
     forgetLinkSquare();

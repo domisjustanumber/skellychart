@@ -1,0 +1,48 @@
+name: CI
+
+# Pull requests only: deploy-pages.yml already builds every push to main.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+  # The committed marker table and the rendered board must match the pinned OpenCV.
+  opencv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+
+      # This action publishes no floating major tag after v7, so the full version is pinned.
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - run: npm ci
+
+      - run: npm run verify:opencv

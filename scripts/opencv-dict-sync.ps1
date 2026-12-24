@@ -36,7 +36,7 @@ try {
     if (-not (Test-Path -LiteralPath $VenvPy)) {
         uv venv (Join-Path $RepoRoot '.venv')
     }
-    uv pip install --python $VenvPy opencv-contrib-python-headless
+    uv pip install --python $VenvPy -r (Join-Path $RepoRoot 'scripts\requirements-opencv.txt')
 
     & $VenvPy (Join-Path $RepoRoot 'scripts\export_dict4x4_250_ts.py')
     & $VenvPy (Join-Path $RepoRoot 'scripts\verify_charuco_raster.py')

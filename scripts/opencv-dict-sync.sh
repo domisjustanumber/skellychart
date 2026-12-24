@@ -45,7 +45,7 @@ else
   fi
 fi
 
-uv pip install --python "${VENV_PY}" opencv-contrib-python-headless
+uv pip install --python "${VENV_PY}" -r "${ROOT}/scripts/requirements-opencv.txt"
 
 "${VENV_PY}" "${ROOT}/scripts/export_dict4x4_250_ts.py"
 "${VENV_PY}" "${ROOT}/scripts/verify_charuco_raster.py"

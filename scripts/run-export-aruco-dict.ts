@@ -1,7 +1,7 @@
 /**
  * Runs scripts/export_dict4x4_250_ts.py (OpenCV → src/skelly-charuco/dict4x4_250_rot0.ts).
  * Used by `npm run generate:aruco-dict` only — not part of `npm run build`.
- * Tries, in order: project .venv Python, `python`, Windows `py -3`, then `uv run --with opencv-contrib-python-headless`.
+ * Tries, in order: project .venv Python, `python`, Windows `py -3`, then `uv run` with the pinned scripts/requirements-opencv.txt.
  */
 import {spawnSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
@@ -25,7 +25,7 @@ attempts.push(['python', [pyScript]]);
 attempts.push(['py', ['-3', pyScript]]);
 attempts.push([
     'uv',
-    ['run', '--with', 'opencv-contrib-python-headless', 'python', pyScript],
+    ['run', '--no-project', '--with-requirements', join(root, 'scripts', 'requirements-opencv.txt'), 'python', pyScript],
 ]);
 
 for (const [cmd, args] of attempts) {

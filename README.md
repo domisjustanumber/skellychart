@@ -30,19 +30,25 @@ Serve `dist/` with any static file host; Vite is configured with `base: './'` fo
 
 `npm run check:all` runs the build and then **`npm run check:shop-pdf`**, which builds print-shop PDFs in Chrome (via `playwright-core`; set `PLAYWRIGHT_CHANNEL=msedge` for Edge) and checks their page boxes, crop marks, that they carry no fonts, and their link. Run it before a release.
 
+## Pull requests and dependencies
+
+Every pull request runs `.github/workflows/ci.yml`: `npm ci`, `npm run build` with all its checks, and **`npm run verify:opencv`**, which checks the committed marker table and the rendered board against the pinned OpenCV (needs [uv](https://docs.astral.sh/uv/)). A push to `main` deploys the site.
+
+npm packages are pinned to exact versions (`.npmrc` keeps new ones exact), and OpenCV is pinned in `scripts/requirements-opencv.txt`. If `verify:opencv` fails after an OpenCV bump, printed markers no longer match what OpenCV detects: that is a chart change and needs a major version, not just a regenerated table.
+
 ## Print-shop mode
 
 "Print shop" makes one print-ready PDF for a rigid board (foam board, corflute, ACM) from a walk-in print shop: one of the standard sizes the chains sell (12 × 18 in to 36 × 48 in, A3 to A0, 450 × 600 to 900 × 1200 mm), the board at exactly 1:1 under a compact banner, with a white quiet zone. The page is the trim plus a bleed (3 mm or ⅛ in by default), with optional crop marks and a slug; the PDF sets the TrimBox and BleedBox, contains no fonts (text is outlined) and is DeviceCMYK only: squares C60 K100, text, QR and marks K100, accents converted to GRACoL2013 (`SHOP_CMYK_BY_RGB` in `src/print/shopSheet.ts`). Everything, including the size and print options, round-trips in the QR link (`t` field). The plan and its decisions are in `plans/print-shop.md`.
 
 ## ArUco dictionary data
 
-The ArUco dictionary module **`src/skelly-charuco/dict4x4_250_rot0.ts`** is **checked in** and is **not** regenerated during `npm run build` (CI has no OpenCV). Refresh it on your machine with **`npm run generate:aruco-dict`** (runs `scripts/export_dict4x4_250_ts.py` via `scripts/run-export-aruco-dict.ts`) or the PowerShell/bash sync scripts below.
+The ArUco dictionary module **`src/skelly-charuco/dict4x4_250_rot0.ts`** is **checked in** and is **not** regenerated during `npm run build` (the build needs no OpenCV). Refresh it on your machine with **`npm run generate:aruco-dict`** (runs `scripts/export_dict4x4_250_ts.py` via `scripts/run-export-aruco-dict.ts`) or the PowerShell/bash sync scripts below.
 
 ### Refresh dictionary data from OpenCV (optional)
 
 The committed TypeScript module under **`src/skelly-charuco/`** holds the first two rotation-0 bytes per marker id plus **`DICT_4X4_250_SOURCE_PYTHON_VERSION`** and **`DICT_4X4_250_SOURCE_OPENCV_VERSION`** from the OpenCV/Python run that last regenerated it. Compare those to your current environment when deciding whether to re-export after an OpenCV upgrade.
 
-Regenerate with **`scripts/export_dict4x4_250_ts.py`** (OpenCV installed), or run **`npm run generate:aruco-dict`**, which looks for a project `.venv` Python, `python`, Windows `py -3`, or **`uv run --with opencv-contrib-python-headless`**. The module exports:
+Regenerate with **`scripts/export_dict4x4_250_ts.py`** (OpenCV installed), or run **`npm run generate:aruco-dict`**, which looks for a project `.venv` Python, `python`, Windows `py -3`, or **`uv run`** with the pinned OpenCV. The module exports:
 
 - `DICT_4X4_250_SOURCE_PYTHON_VERSION`
 - `DICT_4X4_250_SOURCE_OPENCV_VERSION`
@@ -50,7 +56,7 @@ Regenerate with **`scripts/export_dict4x4_250_ts.py`** (OpenCV installed), or ru
 
 #### One-command sync (PowerShell or bash)
 
-From anywhere on your machine, these scripts resolve the **repo root** from their path under `scripts/`, then **`Set-Location` / `cd`** there and run the flow. They require **`uv`**, **`npm`**, and **`npx`** (for the raster check). They run **`npm install`** only when `node_modules` is missing, create **`.venv`** with `uv` if `.venv\Scripts\python.exe` (Windows) or `.venv/bin/python` (Unix) is missing, **`uv pip install opencv-contrib-python-headless`** into that venv, run **`scripts/export_dict4x4_250_ts.py`** (writes **`src/skelly-charuco/dict4x4_250_rot0.ts`**), then **`scripts/verify_charuco_raster.py`**. They always remove **`.tmp_ts_charuco_gray.bin`** at the repo root in a **`finally`/`trap`** (including on failure). **`.venv`** is left in place for faster later runs.
+From anywhere on your machine, these scripts resolve the **repo root** from their path under `scripts/`, then **`Set-Location` / `cd`** there and run the flow. They require **`uv`**, **`npm`**, and **`npx`** (for the raster check). They run **`npm install`** only when `node_modules` is missing, create **`.venv`** with `uv` if `.venv\Scripts\python.exe` (Windows) or `.venv/bin/python` (Unix) is missing, install the pinned **`scripts/requirements-opencv.txt`** into that venv, run **`scripts/export_dict4x4_250_ts.py`** (writes **`src/skelly-charuco/dict4x4_250_rot0.ts`**), then **`scripts/verify_charuco_raster.py`**. They always remove **`.tmp_ts_charuco_gray.bin`** at the repo root in a **`finally`/`trap`** (including on failure). **`.venv`** is left in place for faster later runs.
 
 **Windows (PowerShell 5.1+):**
 
@@ -76,8 +82,8 @@ On Windows under Git Bash, the script expects a Unix-style `uv`-managed venv (it
 One-shot (no venv to activate; uv pulls OpenCV for this command only):
 
 ```bash
-uv run --with opencv-contrib-python-headless python scripts/export_dict4x4_250_ts.py
-uv run --with opencv-contrib-python-headless python scripts/verify_charuco_raster.py
+uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/export_dict4x4_250_ts.py
+uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/verify_charuco_raster.py
 ```
 
 Persistent venv at `.venv/` (ignored by git):
@@ -86,11 +92,11 @@ Persistent venv at `.venv/` (ignored by git):
 uv venv
 # Windows PowerShell: .\.venv\Scripts\Activate.ps1
 # Windows cmd: .venv\Scripts\activate.bat
-uv pip install opencv-contrib-python-headless
+uv pip install -r scripts/requirements-opencv.txt
 python scripts/export_dict4x4_250_ts.py
 python scripts/verify_charuco_raster.py
 ```
 
 `verify_charuco_raster.py` renders the same board with `cv2.aruco.CharucoBoard.generateImage` and checks it matches `renderCharucoBoardGray` from TypeScript (defaults: 640×480, 5×3 squares, 54 mm square, marker ratio 0.8; override with `--width`, `--height`, etc.). It also prints the Python/OpenCV versions recorded in `src/skelly-charuco/dict4x4_250_rot0.ts` vs the OpenCV version in the current interpreter.
 
-Equivalently, `npm run verify:opencv-raster` runs the verifier via `uv run --with …` (install [uv](https://docs.astral.sh/uv/) first).
+Equivalently, `npm run verify:opencv-raster` runs the verifier via `uv run` with the pinned OpenCV (install [uv](https://docs.astral.sh/uv/) first).

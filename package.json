@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "generate:aruco-dict": "tsx scripts/run-export-aruco-dict.ts",
-    "verify:opencv-raster": "uv run --with opencv-contrib-python-headless python scripts/verify_charuco_raster.py",
+    "verify:opencv-dict": "uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/export_dict4x4_250_ts.py --check",
+    "verify:opencv-raster": "uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/verify_charuco_raster.py",
+    "verify:opencv": "npm run verify:opencv-dict && npm run verify:opencv-raster",
     "check:version": "tsx scripts/check-app-version.ts",
     "check:presets": "tsx scripts/check-presets.ts",
     "check:banner": "tsx scripts/check-banner.ts",
@@ -24,16 +26,16 @@
     "preview": "vite preview"
   },
   "devDependencies": {
-    "@types/qrcode": "^1.5.6",
+    "@types/qrcode": "1.5.6",
     "opentype.js": "1.3.4",
     "playwright-core": "1.56.1",
-    "tsx": "^4.19.4",
-    "typescript": "~6.0.3",
-    "vite": "^8.0.13"
+    "tsx": "4.22.0",
+    "typescript": "6.0.3",
+    "vite": "8.0.13"
   },
   "dependencies": {
     "jspdf": "4.2.1",
-    "qrcode": "^1.5.4",
+    "qrcode": "1.5.4",
     "svg2pdf.js": "2.8.1"
   }
 }

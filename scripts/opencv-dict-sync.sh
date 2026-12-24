@@ -1,17 +1,11 @@
 #!/usr/bin/env bash
-# Create/update .venv with uv, export OpenCV DICT_4X4_250 to src/skelly-charuco/dict4x4_250_rot0.ts, verify raster, remove temp files.
+# Create/update .venv with uv, export OpenCV DICT_4X4_250 to src/skelly-charuco/dict4x4_250_rot0.ts, verify the printed board.
 # Requires: uv, Node.js (npm), repo dependencies (npm install).
 #
 # Run from repo root: ./scripts/opencv-dict-sync.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TMP_BIN="${ROOT}/.tmp_ts_charuco_gray.bin"
-
-cleanup() {
-  rm -f "${TMP_BIN}"
-}
-trap cleanup EXIT
 
 cd "${ROOT}"
 

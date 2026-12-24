@@ -1,12 +1,12 @@
 /**
- * Guards home ("My printer") output: renders the printed SVGs for every paper × distance preset, the
- * single-sheet presets again with the banner off, and a set of multi-sheet charts (with their assembly
- * guides) and compares each chart's SHA-256 with
- * `scripts/home-golden.json`. PDFs cannot be compared (CreationDate and /ID change on every export), but
- * they are built from these SVGs.
+ * Guards printed output against unintended change. Renders the printed SVGs of home ("My printer") charts
+ * (every paper × distance preset, the single-sheet presets again with the banner off, and a set of
+ * multi-sheet charts with their assembly guides) and of a few print-shop boards, and compares each one's
+ * SHA-256 with `scripts/golden.json`. PDFs cannot be compared (CreationDate and /ID change on every
+ * export); `check:home-pdf` and `check:shop-pdf` inspect them instead.
  *
- *   npm run check:home-golden             fail if any chart's SVG changed
- *   npm run check:home-golden -- --update rewrite the golden file (only for a deliberate output change)
+ *   npm run check:golden             fail if any chart changed
+ *   npm run check:golden -- --update rewrite the golden file (only for a deliberate output change)
  *
  * The real pipeline runs (QR, logo from `public/freemocap-logo.svg`, board, banner, guide); text is
  * measured with fixed Helvetica metrics, so the hashes do not depend on the machine's fonts. Outside Vite
@@ -19,7 +19,7 @@ import {fileURLToPath} from 'node:url';
 import type {PaperId} from '../src/print/papers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const GOLDEN_FILE = path.join(ROOT, 'scripts/home-golden.json');
+const GOLDEN_FILE = path.join(ROOT, 'scripts/golden.json');
 const GOLDEN_NAME = path.relative(ROOT, GOLDEN_FILE);
 const update = process.argv.includes('--update');
 
@@ -32,6 +32,8 @@ const {
 } = await import('../src/print/charucoLayout.js');
 const {PAPERS, paperById} = await import('../src/print/papers.js');
 const {renderCharucoPrintSvg} = await import('../src/print/svgDocument.js');
+const {shopSheetLayout} = await import('../src/print/shopLayout.js');
+const {renderShopPrintSvg, SHOP_CMYK_BY_RGB, shopPdfProperties} = await import('../src/print/shopSheet.js');
 
 interface GoldenCase {
     key: string;
@@ -81,6 +83,8 @@ for (const [paperId, squaresX, squaresY, squareMm] of [
     cases.push({key: `${paperId} ${squaresX}x${squaresY} ${squareMm}mm`, paperId, squaresX, squaresY, squareMm, banner: true});
 }
 
+// The logo markup keeps the file's line endings, which Git checks out as CRLF on Windows and LF elsewhere.
+const lf = (svg: string) => svg.replace(/\r\n?/g, '\n');
 const actual: Record<string, string> = {};
 for (const c of cases) {
     const paper = paperById(c.paperId);
@@ -96,8 +100,6 @@ for (const c of cases) {
         banner: c.banner,
         tiling,
     });
-    // The logo markup keeps the file's line endings, which Git checks out as CRLF on Windows and LF elsewhere.
-    const lf = (svg: string) => svg.replace(/\r\n?/g, '\n');
     const hash = createHash('sha256');
     if (guide) {
         hash.update(`guide\n${lf(guide)}\n`);
@@ -118,9 +120,30 @@ for (const c of cases) {
         hash.digest('hex');
 }
 
+// Print-shop boards: both units, both orientations, and bleeds with and without crop marks. Each hash covers the
+// sheet, its page boxes, the PDF properties and the CMYK table the PDF is painted from.
+for (const [id, unit, squaresX, squaresY, squareMm, bleed, cropMarks] of [
+    ['a3', 'mm', 7, 5, 32, 'std', false],
+    ['24x36in', 'in', 12, 9, 50, 'std', true],
+    ['18x24in', 'in', 3, 5, 101, {mm: 0}, false],
+    ['900x1200mm', 'mm', 20, 25, 40, {mm: 10}, true],
+] as const) {
+    const key = `shop ${id} ${squaresX}x${squaresY} ${squareMm}mm${cropMarks ? ' + crop marks' : ''}`;
+    const layout = shopSheetLayout(squaresX, squaresY, squareMm, id);
+    if (!layout) {
+        throw new Error(`${key}: does not fit`);
+    }
+    const board = {squaresX, squaresY, squareMm, layout, size: {id, unit}};
+    const {svg, chartUrl, ...boxes} = await renderShopPrintSvg({...board, options: {bleed, cropMarks, colour: 'colour'}});
+    actual[key] = createHash('sha256')
+        .update(lf(svg))
+        .update(JSON.stringify([boxes, shopPdfProperties({...board, chartUrl}), SHOP_CMYK_BY_RGB]))
+        .digest('hex');
+}
+
 if (update) {
     fs.writeFileSync(GOLDEN_FILE, `${JSON.stringify(actual, null, 4)}\n`);
-    console.log(`check:home-golden: wrote ${Object.keys(actual).length} charts to ${GOLDEN_NAME}`);
+    console.log(`check:golden: wrote ${Object.keys(actual).length} charts to ${GOLDEN_NAME}`);
     process.exit(0);
 }
 
@@ -128,7 +151,7 @@ let golden: Record<string, string>;
 try {
     golden = JSON.parse(fs.readFileSync(GOLDEN_FILE, 'utf8'));
 } catch {
-    console.error(`${GOLDEN_NAME} is missing or unreadable: run \`npm run check:home-golden -- --update\`.`);
+    console.error(`${GOLDEN_NAME} is missing or unreadable: run \`npm run check:golden -- --update\`.`);
     process.exit(1);
 }
 const failures = [
@@ -141,9 +164,9 @@ const failures = [
 ];
 if (failures.length > 0) {
     console.error(
-        `Home output differs from ${GOLDEN_NAME}:\n  ${failures.join('\n  ')}\n` +
-            'If the change is deliberate, run `npm run check:home-golden -- --update` and commit the result.',
+        `Printed output differs from ${GOLDEN_NAME}:\n  ${failures.join('\n  ')}\n` +
+            'If the change is deliberate, run `npm run check:golden -- --update` and commit the result.',
     );
     process.exit(1);
 }
-console.log(`check:home-golden: ${Object.keys(actual).length} charts match`);
+console.log(`check:golden: ${Object.keys(actual).length} charts match`);

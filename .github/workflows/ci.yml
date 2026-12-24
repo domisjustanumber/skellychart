@@ -26,9 +26,10 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run build
+      # The build plus the PDF checks, which use the runner's Chrome.
+      - run: npm run check:all
 
-  # The committed marker table and the rendered board must match the pinned OpenCV.
+  # The committed marker table and the printed boards must match the pinned OpenCV.
   opencv:
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -1,125 +1,83 @@
 #!/usr/bin/env python3
-"""Compare ChArUco raster from OpenCV generateImage to skellychart TypeScript renderCharucoBoardGray."""
+"""Check the boards skellychart prints against OpenCV.
+
+Draws the printed SVG of several boards (scripts/dump-charuco-svg.ts), then asserts that every edge is
+within 1 px (1/12 mm) of OpenCV's own CharucoBoard.generateImage, which rounds some marker cells the other
+way, and that OpenCV detects every marker and corner. The 20 x 25 board has all 250 markers.
+"""
 
 from __future__ import annotations
 
-import argparse
-import os
+import json
 import pathlib
-import platform
 import re
 import shutil
 import subprocess
-import sys
 
 import cv2
 import numpy as np
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-DICT_TS = REPO_ROOT / "src" / "skelly-charuco" / "dict4x4_250_rot0.ts"
-DUMP_TS = REPO_ROOT / "scripts" / "dump-charuco-gray.ts"
 
 
-def load_ts_provenance() -> tuple[str, str]:
-    text = DICT_TS.read_text(encoding="utf-8")
-    m_py = re.search(
-        r"DICT_4X4_250_SOURCE_PYTHON_VERSION\s*=\s*\"([^\"]*)\"",
-        text,
-    )
-    m_cv = re.search(
-        r"DICT_4X4_250_SOURCE_OPENCV_VERSION\s*=\s*\"([^\"]*)\"",
-        text,
-    )
-    py = m_py.group(1) if m_py else "unknown"
-    cv = m_cv.group(1) if m_cv else "unknown"
-    return (py, cv)
+def printed_boards() -> list[dict]:
+    npx = shutil.which("npx")
+    if npx is None:
+        raise SystemExit("npx not found on PATH (install Node.js / npm).")
+    cmd = [npx, "tsx", str(REPO_ROOT / "scripts" / "dump-charuco-svg.ts")]
+    return json.loads(subprocess.run(cmd, cwd=REPO_ROOT, check=True, stdout=subprocess.PIPE).stdout)
+
+
+def draw(svg: str, width: int, height: int) -> np.ndarray:
+    """Raster of the two shapes the board SVG uses: a rect per square, a path of cells per marker."""
+    img = np.full((height, width), 255, np.uint8)
+    for x, y, w, h in re.findall(r'<rect x="(\d+)" y="(\d+)" width="(\d+)" height="(\d+)"/>', svg):
+        img[int(y) : int(y) + int(h), int(x) : int(x) + int(w)] = 0
+    for mx, my, path in re.findall(r'<g transform="translate\((\d+) (\d+)\)"[^>]*><path d="([^"]*)"', svg):
+        for cell in re.findall(r"M(\d+) (\d+)h(\d+)v(\d+)h-\d+z", path):
+            x, y, w, h = map(int, cell)
+            x, y = x + int(mx), y + int(my)
+            img[y : y + h, x : x + w] = 0
+    return img
+
+
+def problems(b: dict) -> list[str]:
+    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_250)
+    board = cv2.aruco.CharucoBoard((b["squaresX"], b["squaresY"]), b["squareMm"], b["markerMm"], dictionary)
+    printed = draw(b["svg"], b["width"], b["height"])
+    found = []
+
+    # A difference that is at most 1 px thick has no 2 x 2 block, so this erosion removes all of it.
+    differs = (printed != board.generateImage((b["width"], b["height"]))).astype(np.uint8)
+    thick = cv2.erode(differs, np.ones((2, 2), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    if thick.any():
+        y, x = np.argwhere(thick)[0]
+        found.append(f"differs from OpenCV by more than 1 px, first near x={x} y={y}")
+
+    # Quarter scale (3 px/mm) with a white margin, about what a camera sees.
+    view = cv2.resize(printed, None, fx=0.25, fy=0.25, interpolation=cv2.INTER_AREA)
+    view = cv2.copyMakeBorder(view, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)
+    _, corners, _, markers = cv2.aruco.CharucoDetector(board).detectBoard(view)
+    for name, ids, count in (
+        ("markers", markers, b["squaresX"] * b["squaresY"] // 2),
+        ("corners", corners, (b["squaresX"] - 1) * (b["squaresY"] - 1)),
+    ):
+        got = [] if ids is None else sorted(ids.ravel().tolist())
+        if got != list(range(count)):
+            found.append(f"OpenCV finds {len(got)} {name}, not exactly ids 0 to {count - 1}")
+    return found
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--width", type=int, default=640)
-    ap.add_argument("--height", type=int, default=480)
-    ap.add_argument("--sx", type=int, default=5, help="squares along x")
-    ap.add_argument("--sy", type=int, default=3, help="squares along y")
-    ap.add_argument("--square-mm", type=float, default=54.0)
-    ap.add_argument("--marker-ratio", type=float, default=0.8)
-    args = ap.parse_args()
-
-    jp_py, jp_cv = load_ts_provenance()
-    cur_py = platform.python_version()
-    cur_cv = cv2.__version__
-
-    print("Dictionary .ts provenance (src/skelly-charuco/dict4x4_250_rot0.ts):")
-    print(f"  recorded Python : {jp_py}")
-    print("  recorded OpenCV:", jp_cv)
-    print("This process (verification):")
-    print(f"  Python  {cur_py}")
-    print("  OpenCV ", cur_cv)
-    if jp_cv != "unknown" and jp_cv != cur_cv:
-        print(
-            "\nWarning: OpenCV version differs from recorded .ts — if the test fails, regenerate "
-            "with scripts/export_dict4x4_250_ts.py (or npm run generate:aruco-dict).\n",
-            file=sys.stderr,
-        )
-
-    dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_250)
-    marker_mm = args.square_mm * args.marker_ratio
-    board = cv2.aruco.CharucoBoard(
-        (args.sx, args.sy),
-        args.square_mm,
-        marker_mm,
-        dictionary,
-    )
-    cv_img = board.generateImage((args.width, args.height))
-    if len(cv_img.shape) == 3:
-        cv_gray = cv2.cvtColor(cv_img, cv2.COLOR_BGR2GRAY)
-    else:
-        cv_gray = cv_img
-    cv_flat = cv_gray.astype(np.uint8).ravel()
-
-    out_bin = REPO_ROOT / ".tmp_ts_charuco_gray.bin"
-    npx = shutil.which("npx")
-    if npx is None and os.name == "nt":
-        npx = shutil.which("npx.cmd")
-    if npx is None:
-        raise SystemExit("npx not found on PATH (install Node.js / npm).")
-    cmd = [
-        npx,
-        "tsx",
-        str(DUMP_TS),
-        "--out",
-        str(out_bin),
-        "--width",
-        str(args.width),
-        "--height",
-        str(args.height),
-        "--sx",
-        str(args.sx),
-        "--sy",
-        str(args.sy),
-        "--square-mm",
-        str(args.square_mm),
-        "--marker-ratio",
-        str(args.marker_ratio),
-    ]
-    subprocess.run(cmd, cwd=REPO_ROOT, check=True)
-    ts_flat = np.frombuffer(out_bin.read_bytes(), dtype=np.uint8)
-
-    if ts_flat.size != cv_flat.size:
-        raise SystemExit(f"size mismatch ts={ts_flat.size} cv={cv_flat.size}")
-
-    if np.array_equal(ts_flat, cv_flat):
-        print(f"OK: {args.width}×{args.height} raster matches OpenCV byte-for-byte.")
-        return
-
-    diff = int(np.sum(ts_flat != cv_flat))
-    print(f"FAIL: {diff} / {ts_flat.size} bytes differ", file=sys.stderr)
-    first = int(np.argmax(ts_flat != cv_flat))
-    print(
-        f"first mismatch at flat index {first}: ts={int(ts_flat[first])} cv={int(cv_flat[first])}",
-        file=sys.stderr,
-    )
-    raise SystemExit(1)
+    failed = False
+    boards = printed_boards()
+    for b in boards:
+        for problem in problems(b):
+            failed = True
+            print(f"FAIL: {b['squaresX']}x{b['squaresY']} at {b['squareMm']} mm: {problem}")
+    if failed:
+        raise SystemExit(1)
+    print(f"OK: {len(boards)} printed boards are within 1 px of OpenCV {cv2.__version__}, and it detects every marker and corner.")
 
 
 if __name__ == "__main__":

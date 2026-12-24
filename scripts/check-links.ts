@@ -18,6 +18,7 @@ import {
     type ShopSizeChoice,
     type ShopUnit,
 } from '../src/print/charucoDocUrl.js';
+import {compareChartVersions, parseChartVersion} from '../src/print/chartVersion.js';
 import {PAPERS} from '../src/print/papers.js';
 
 const SOURCE_URL = 'https://skelly.cam/c/';
@@ -252,6 +253,12 @@ for (const url of worst) {
         failures.push(`${url}: ${url.length} B needs QR version ${qrVersion(url)}, more than 4`);
     }
     checks++;
+}
+
+// Oldest to newest: the "newer version" warning compares numbers, major first.
+const versions = ['1.0.0', '1.9.9', '1.10.0', '2.0.0', '2.0.1', '2.1.0', '10.0.0'].map((v) => parseChartVersion(v)!);
+if (versions.some((v, i) => i > 0 && !(compareChartVersions(versions[i - 1]!, v) < 0 && compareChartVersions(v, versions[i - 1]!) > 0))) {
+    failures.push('chart versions do not compare oldest to newest');
 }
 console.log(`check:links: ${checks} links checked; worst case ${worst[0]!.length} B at QR version ${qrVersion(worst[0]!)}`);
 

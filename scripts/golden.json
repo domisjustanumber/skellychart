@@ -27,5 +27,9 @@
     "letter 40x12 30mm (12 sheets + guide)": "c0bc6217ad0ecb8da7ec1ee9ba22686a4b76481db38a17bf64b5ea7e44579485",
     "a3 2x2 225mm (4 sheets + guide)": "55a4a02b3178e2f24e5271c3ff78901bc1e9648f09daae2fe06df6f2269f5514",
     "letter 2x39 189mm (78 sheets + guide)": "18f5a65625ed670305ab11dcebfdf1a21df16325f08719501be5da7bf0b34848",
-    "letter 2x40 189mm (80 sheets + guide)": "85b39e4c8fee0ca120630f5b82c434a48a81c9b4d1371e4071459c53aee6440f"
+    "letter 2x40 189mm (80 sheets + guide)": "85b39e4c8fee0ca120630f5b82c434a48a81c9b4d1371e4071459c53aee6440f",
+    "shop a3 7x5 32mm": "06ca2c2bdd5556fbcc1048d33dad5da79b601a2b448b1cc93331240bc7b16023",
+    "shop 24x36in 12x9 50mm + crop marks": "1b2072fa94b3a31d5a50732a734b85c9e648b3652c7e647fa14f01cb6dddb11d",
+    "shop 18x24in 3x5 101mm": "9fe54af6f25c458634dc6341f02c502c1fb5e4f3b1c9dbc4d739fc6e354d63a9",
+    "shop 900x1200mm 20x25 40mm + crop marks": "3b920fbe876780cb4f0e9f57baf609d70f8572a4e8583d38b4d2525b1471277d"
 }

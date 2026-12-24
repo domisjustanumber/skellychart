@@ -71,8 +71,9 @@ jobs:
             echo "package.json version set by this push (${PREV:-none} → $CUR); building it as-is"
           fi
 
-      - name: Build site
-        run: npm run build
+      # check:all is the build plus the PDF checks, which use the runner's Chrome.
+      - name: Build and check site
+        run: npm run check:all
 
       # Push before uploading/deploying: if the bump cannot land (branch protection,
       # or another merge moved main), this run fails instead of deploying a version

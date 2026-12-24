@@ -9,6 +9,7 @@ import {parseCharucoQrSearchParams, SHOP_SIZE_LINK_CODES, shopStandardBleedMm} f
 import {GLYPH_CAP_HEIGHT_EM, GLYPH_OUTLINES, GLYPH_X_HEIGHT_EM} from '../src/print/glyphOutlines.generated.js';
 import {helveticaTextWidthPx} from '../src/print/helveticaMetrics.js';
 import {canOutlineText, outlineText} from '../src/print/outlineText.js';
+import {generateQrSvgFragment} from '../src/print/qrSvg.js';
 import {
     BOARD_GRID_MAX,
     BOARD_GRID_MIN,
@@ -29,6 +30,7 @@ import {
     shopQuietZoneMm,
     shopSheetLayout,
     smallestFittingShopSize,
+    snapShopSquareMm,
 } from '../src/print/shopLayout.js';
 import {
     SHOP_CROP_MARK_LENGTH_MM,
@@ -230,6 +232,9 @@ for (const size of SHOP_SIZES) {
         for (const squaresY of SAMPLE_COUNTS.filter((y) => y <= boardGridAxisMax(squaresX))) {
             const label = `${size.id} ${squaresX}×${squaresY}`;
             const max = maxShopSquareMm(squaresX, squaresY, size.id);
+            if (snapShopSquareMm(SHOP_SQUARE_MM_MAX + 1, squaresX, squaresY, size.id) !== max) {
+                failures.push(`${label}: an oversized square does not snap to the largest that prints, ${max} mm`);
+            }
             // Snapping is a clamp, so every square length up to the largest must print too.
             for (let s = CHARUCO_SQUARE_MM_MIN; max !== null && s <= max; s++) {
                 const l = shopSheetLayout(squaresX, squaresY, s, size.id);
@@ -370,9 +375,15 @@ for (const size of SHOP_SIZES) {
                     failures.push(`${label}: trim / bleed boxes ${JSON.stringify(r.trimBoxMm)} ${JSON.stringify(r.bleedBoxMm)} do not match the page`);
                 }
                 // One square is exactly s × 12 px: the board's first black square.
-                const board = /<svg x="[\d.]+" y="[\d.]+" width="(\d+)" height="(\d+)" viewBox="0 0 \d+ \d+" overflow="hidden"><rect[^>]*\/><g fill="[^"]+"><rect x="\d+" y="\d+" width="(\d+)" height="(\d+)"\/>/.exec(r.svg);
-                if (!board || Number(board[1]) !== squaresX * squareMm * PIXELS_PER_MM || Number(board[3]) !== squareMm * PIXELS_PER_MM || Number(board[4]) !== squareMm * PIXELS_PER_MM) {
+                const board = /<svg x="([\d.]+)" y="([\d.]+)" width="(\d+)" height="(\d+)" viewBox="0 0 \d+ \d+" overflow="hidden"><rect[^>]*\/><g fill="[^"]+"><rect x="\d+" y="\d+" width="(\d+)" height="(\d+)"\/>/.exec(r.svg);
+                if (!board || Number(board[3]) !== squaresX * squareMm * PIXELS_PER_MM || Number(board[5]) !== squareMm * PIXELS_PER_MM || Number(board[6]) !== squareMm * PIXELS_PER_MM) {
                     failures.push(`${label}: board or square is not drawn at 1:1`);
+                }
+                // The board is drawn where the layout (checked above) puts it, to a whole px.
+                const offset = /<g transform="translate\(([\d.]+) ([\d.]+)\)">/.exec(r.svg);
+                const drawnAt = (i: 1 | 2) => Number(offset?.[i]) + Number(board?.[i]);
+                if (!(Math.abs(drawnAt(1) - (m + layout.board.x) * PIXELS_PER_MM) <= 1 && Math.abs(drawnAt(2) - (m + layout.board.y) * PIXELS_PER_MM) <= 1)) {
+                    failures.push(`${label}: board drawn at ${drawnAt(1)}, ${drawnAt(2)} px, not where the layout puts it`);
                 }
                 // Crop marks: 8 strokes on the trim edge lines, each from b to b + 6 mm outside the trim.
                 const markPath = /<path d="([^"]*)" fill="none" stroke="#000"/.exec(r.svg);
@@ -417,6 +428,9 @@ for (const size of SHOP_SIZES) {
                 const back = parseCharucoQrSearchParams(new URL(r.chartUrl).searchParams);
                 if (back.squaresX !== squaresX || back.squaresY !== squaresY || back.squareLengthMm !== squareMm || back.printMode !== 'shop' || back.shopSize?.id !== size.id || back.shopSize.unit !== unit || back.shopOptions?.cropMarks !== cropMarks || !near(bleedMmForUnit(back.shopOptions.bleed, unit), b)) {
                     failures.push(`${label}: QR link ${r.chartUrl} does not reopen this board`);
+                }
+                if (!r.chartUrl.startsWith('https://skelly.cam/c/?b=') || !r.svg.includes(generateQrSvgFragment(r.chartUrl))) {
+                    failures.push(`${label}: the QR code drawn is not the skelly.cam link ${r.chartUrl}`);
                 }
                 sheetsRendered++;
             }

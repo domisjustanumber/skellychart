@@ -27,6 +27,7 @@ import {
     steppablePageCounts,
     workingDistanceMinSquareMm,
     WORKING_DISTANCES,
+    snapSquareMm,
 } from '../src/print/charucoLayout.js';
 import {gridFeasibility} from '../src/print/feasibilityRules.js';
 import {PAPERS} from '../src/print/papers.js';
@@ -115,6 +116,9 @@ for (const paper of PAPERS) {
                 // which the X / Y, link and paper paths rely on.
                 const grid = `grid ${paper.id} ${sx}×${sy} ${bannerLabel}`;
                 const {maxSquareMm} = gridFeasibility(sx, sy, paper.wMm, paper.hMm, banner);
+                if (snapSquareMm(CHARUCO_SQUARE_MM_MAX + 1, sx, sy, paper.wMm, paper.hMm, banner) !== maxSquareMm) {
+                    failures.push(`${grid}: an oversized square does not snap to the largest that prints, ${maxSquareMm} mm`);
+                }
                 for (let s = CHARUCO_SQUARE_MM_MIN; s <= CHARUCO_SQUARE_MM_MAX; s++) {
                     const printed = printedLayout(sx, sy, s, paper.wMm, paper.hMm, banner);
                     const prints = printed !== null;

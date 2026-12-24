@@ -12,16 +12,15 @@
  */
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {inflateSync} from 'node:zlib';
 import {chromium} from 'playwright-core';
 import {createServer} from 'vite';
 import {parseCharucoQrSearchParams, type ShopPrintOptions, type ShopSizeChoice} from '../src/print/charucoDocUrl.js';
 import {maxShopSquareMm} from '../src/print/shopLayout.js';
 import {SHOP_CMYK_BY_RGB} from '../src/print/shopSheet.js';
 import {bleedMmForUnit, SHOP_CROP_MARK_LENGTH_MM} from '../src/print/shopSizes.js';
+import {paintedPaths, pdfBox, pdfStreams, PT, type Segment} from './pdfContent.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PT = 72 / 25.4;
 const TOL_PT = 0.02;
 const failures: string[] = [];
 
@@ -31,93 +30,6 @@ interface Built {
     trimBoxMm: {x: number; y: number; w: number; h: number};
     bleedBoxMm: {x: number; y: number; w: number; h: number};
     chartUrl: string;
-}
-
-/** Every stream's dictionary and (inflated) bytes, as latin1 text. */
-function pdfStreams(pdf: Buffer): {dict: string; data: string}[] {
-    const text = pdf.toString('latin1');
-    const out: {dict: string; data: string}[] = [];
-    const re = /<<((?:[^<>]|<<[^<>]*>>)*)>>\s*stream\r?\n/g;
-    for (let m = re.exec(text); m; m = re.exec(text)) {
-        const length = Number(/\/Length (\d+)/.exec(m[1]!)?.[1]);
-        const start = m.index + m[0].length;
-        const raw = pdf.subarray(start, start + length);
-        const data = /\/FlateDecode/.test(m[1]!) ? inflateSync(raw).toString('latin1') : raw.toString('latin1');
-        out.push({dict: m[1]!, data});
-    }
-    return out;
-}
-
-function box(text: string, name: string): number[] | null {
-    const m = new RegExp(`/${name} \\[([-\\d.\\s]+)\\]`).exec(text);
-    return m ? m[1]!.trim().split(/\s+/).map(Number) : null;
-}
-
-type Matrix = [number, number, number, number, number, number];
-const multiply = (m: Matrix, n: Matrix): Matrix => [
-    m[0] * n[0] + m[1] * n[2],
-    m[0] * n[1] + m[1] * n[3],
-    m[2] * n[0] + m[3] * n[2],
-    m[2] * n[1] + m[3] * n[3],
-    m[4] * n[0] + m[5] * n[2] + n[4],
-    m[4] * n[1] + m[5] * n[3] + n[5],
-];
-
-/** Straight segments of every stroked path, in page space (pt). */
-function strokedSegments(content: string): [number, number, number, number][] {
-    const tokens = content.match(/\/[^\s/[\]()<>]+|-?\d*\.?\d+(?:e-?\d+)?|[A-Za-z*'"]+|\[|\]/g) ?? [];
-    let ctm: Matrix = [1, 0, 0, 1, 0, 0];
-    const stack: Matrix[] = [];
-    const nums: number[] = [];
-    let path: [number, number, number, number][] = [];
-    let current: [number, number] | null = null;
-    const toPage = (x: number, y: number): [number, number] => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]];
-    const segments: [number, number, number, number][] = [];
-    for (const t of tokens) {
-        if (/^-?\d*\.?\d+(?:e-?\d+)?$/.test(t)) {
-            nums.push(Number(t));
-            continue;
-        }
-        const args = nums.splice(0);
-        switch (t) {
-            case 'q':
-                stack.push(ctm);
-                break;
-            case 'Q':
-                ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
-                break;
-            case 'cm':
-                ctm = multiply(args as Matrix, ctm);
-                break;
-            case 'm':
-                current = toPage(args[0]!, args[1]!);
-                break;
-            case 'l': {
-                const next = toPage(args[0]!, args[1]!);
-                if (current) {
-                    path.push([current[0], current[1], next[0], next[1]]);
-                }
-                current = next;
-                break;
-            }
-            case 'S':
-            case 's':
-                segments.push(...path);
-                path = [];
-                break;
-            case 'f':
-            case 'F':
-            case 'f*':
-            case 'B':
-            case 'B*':
-            case 'b':
-            case 'b*':
-            case 'n':
-                path = [];
-                break;
-        }
-    }
-    return segments;
 }
 
 const CASES: {size: ShopSizeChoice; label: string}[] = [
@@ -167,9 +79,9 @@ try {
             }
 
             const b = bleedMmForUnit(options.bleed, size.unit);
-            const media = box(text, 'MediaBox');
-            const trim = box(text, 'TrimBox');
-            const bleed = box(text, 'BleedBox');
+            const media = pdfBox(text, 'MediaBox');
+            const trim = pdfBox(text, 'TrimBox');
+            const bleed = pdfBox(text, 'BleedBox');
             const expectBox = (bx: {x: number; y: number; w: number; h: number}) => [
                 bx.x * PT,
                 (built.mediaMm.h - bx.y - bx.h) * PT,
@@ -222,11 +134,14 @@ try {
             // Crop marks: stroked segments outside the trim, each on a trim edge line, b to b + 6 mm out.
             if (trim) {
                 const [tx0, ty0, tx1, ty1] = trim as [number, number, number, number];
-                const outside = strokedSegments(content).filter(([x0, y0, x1, y1]) => Math.max(x0, x1) < tx0 - TOL_PT || Math.min(x0, x1) > tx1 + TOL_PT || Math.max(y0, y1) < ty0 - TOL_PT || Math.min(y0, y1) > ty1 + TOL_PT);
+                const outside = paintedPaths(content)
+                    .filter(({op}) => op === 'S' || op === 's')
+                    .flatMap(({segments}) => segments)
+                    .filter(([x0, y0, x1, y1]) => Math.max(x0, x1) < tx0 - TOL_PT || Math.min(x0, x1) > tx1 + TOL_PT || Math.max(y0, y1) < ty0 - TOL_PT || Math.min(y0, y1) > ty1 + TOL_PT);
                 const near = b * PT;
                 const far = (b + SHOP_CROP_MARK_LENGTH_MM) * PT;
                 const within = (v: number, a: number) => Math.abs(v - a) <= TOL_PT;
-                const isMark = ([x0, y0, x1, y1]: [number, number, number, number]) => {
+                const isMark = ([x0, y0, x1, y1]: Segment) => {
                     if (within(y0, y1) && (within(y0, ty0) || within(y0, ty1))) {
                         const [a, z] = [Math.min(x0, x1), Math.max(x0, x1)];
                         return (within(a, tx0 - far) && within(z, tx0 - near)) || (within(a, tx1 + near) && within(z, tx1 + far));

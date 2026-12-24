@@ -1,4 +1,4 @@
-import {ARUCO_MARKER_SIZE_4X4, generateImageMarker, getBitsFromByteList} from './aruco.js';
+import {ARUCO_MARKER_SIZE_4X4, getBitsFromByteList} from './aruco.js';
 import {DICT_4X4_250_ROT0_BYTES} from '../skelly-charuco/dict4x4_250_rot0.js';
 
 export interface CharucoGeometry {
@@ -9,7 +9,7 @@ export interface CharucoGeometry {
 }
 
 /**
- * Pixel layout for a ChArUco bitmap (same math as `renderCharucoBoardGray`).
+ * Pixel layout of a ChArUco board (same math as OpenCV `CharucoBoardImpl::generateImage`).
  * Crops for multi-page PDF must use this so page seams never bisect a rendered square
  * (`charuco_board_print.py` splits only on whole square indices; pixel cuts must match).
  */
@@ -111,31 +111,6 @@ export function buildCharucoMarkers(geom: CharucoGeometry): CharucoMarkerModel[]
     return markers;
 }
 
-function blitGray(
-    dest: Uint8Array,
-    destW: number,
-    dx: number,
-    dy: number,
-    src: Uint8Array,
-    sw: number,
-    sh: number,
-): void {
-    for (let j = 0; j < sh; j++) {
-        const y = dy + j;
-        if (y < 0) {
-            continue;
-        }
-        const rowOff = y * destW;
-        for (let i = 0; i < sw; i++) {
-            const x = dx + i;
-            if (x < 0 || x >= destW) {
-                continue;
-            }
-            dest[rowOff + x] = src[j * sw + i]!;
-        }
-    }
-}
-
 /** Pixel square of one marker on the board image: its top-left corner and side. */
 interface CharucoMarkerPlacement {
     id: number;
@@ -147,8 +122,7 @@ interface CharucoMarkerPlacement {
 }
 
 /**
- * Marker squares of `Board::Impl::generateImage` (aligned blit path), shared by the raster that is
- * checked against OpenCV and the printed SVG. Markers under 6 px are left out.
+ * Marker squares of OpenCV `Board::Impl::generateImage` (aligned blit path). Markers under 6 px are left out.
  */
 function charucoMarkerPlacements(
     layout: ReturnType<typeof charucoBoardPixelLayout>,
@@ -209,54 +183,6 @@ function charucoMarkerPlacements(
     return placements;
 }
 
-/** OpenCV `CharucoBoardImpl::generateImage` + `Board::Impl::generateImage` (aligned blit path). */
-export function renderCharucoBoardGray(widthPx: number, heightPx: number, geom: CharucoGeometry): Uint8Array {
-    const {squaresX: w, squaresY: h} = geom;
-    const img = new Uint8Array(widthPx * heightPx);
-    img.fill(255);
-
-    const layout = charucoBoardPixelLayout(widthPx, heightPx, w, h);
-    const {startX, startY, pixInSquare, pixBoardW, pixBoardH} = layout;
-
-    for (const p of charucoMarkerPlacements(layout, geom)) {
-        blitGray(img, widthPx, p.x, p.y, generateImageMarker(p.id, p.side, 1), p.side, p.side);
-    }
-
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const isBlack = y % 2 === x % 2;
-            if (!isBlack) {
-                continue;
-            }
-            const x0 = Math.round(x * pixInSquare);
-            const y0 = Math.round(y * pixInSquare);
-            const x1 = Math.round((x + 1) * pixInSquare);
-            const y1 = Math.round((y + 1) * pixInSquare);
-            for (let yy = y0; yy < y1; yy++) {
-                if (yy < 0 || yy >= pixBoardH) {
-                    continue;
-                }
-                const gy = startY + yy;
-                if (gy < 0 || gy >= heightPx) {
-                    continue;
-                }
-                const row = gy * widthPx;
-                for (let xx = x0; xx < x1; xx++) {
-                    if (xx < 0 || xx >= pixBoardW) {
-                        continue;
-                    }
-                    const gx = startX + xx;
-                    if (gx >= 0 && gx < widthPx) {
-                        img[row + gx] = 0;
-                    }
-                }
-            }
-        }
-    }
-
-    return img;
-}
-
 /**
  * One `<path>` holding every black cell of a marker. A single fill (rather than a `<rect>` per cell)
  * keeps PDF viewers that anti-alias each fill separately from showing hairline seams between
@@ -286,7 +212,7 @@ function arucoMarkerSvgPath(id: number, sidePx: number, borderBits: number, fill
             } else {
                 const br = row - borderBits;
                 const bc = col - borderBits;
-                // Match `generateImageMarker`: bit 1 → white, bit 0 → black (OpenCV getBitsFromByteList).
+                // Bit 1 → white, bit 0 → black (OpenCV getBitsFromByteList).
                 black = bits[br * markerSize + bc]! === 0;
             }
             if (black && rw > 0 && rh > 0) {
@@ -306,7 +232,7 @@ export interface CharucoSquareRange {
 }
 
 /**
- * Inner `<g>` for a ChArUco board in pixel coordinates (same layout as `renderCharucoBoardGray`).
+ * Inner `<g>` for a ChArUco board in pixel coordinates, checked against OpenCV by `npm run verify:opencv-raster`.
  * With `squares`, only the checker squares and markers inside that square range are emitted (same
  * positions), so a printed sheet that shows one crop does not carry the whole board. `fill` colours the
  * squares and marker cells (print-shop sheets mark them for the rich-black CMYK build).

@@ -20,7 +20,7 @@ let sessionTarget: QrLinkTarget | null = null;
 
 /**
  * True only in a browser on the dev server. The `window` guard keeps the print modules
- * importable from Node/tsx (e.g. `scripts/check-home-golden.ts`), which has none.
+ * importable from Node/tsx (e.g. `scripts/check-golden.ts`), which has none.
  */
 export function isQrLinkTargetSwitchAvailable(): boolean {
     return IS_DEV && typeof window !== 'undefined';

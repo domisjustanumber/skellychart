@@ -25,14 +25,17 @@ Serve `dist/` with any static file host; Vite is configured with `base: './'` fo
 - **`npm run check:banner`** (`scripts/check-banner.ts`): the origin banner, laid out live (`src/print/originBannerLayout.ts`), must fit on every paper and be one height whatever the chart for every version that gets built, so the strip tiling reserves is exact; the chart sheets' header stays in the top margin; and the print-shop compact banner is one height for every chart.
 - **`npm run check:links`** (`scripts/check-links.ts`): every chart link format ever printed (legacy params, 1.x, 2.x home `p` and no-banner `n`, and print-shop `t`) opens as it should, garbled links degrade without losing the board, the writer round-trips, and the longest link stays at QR version 4.
 - **`npm run check:glyphs`**: `src/print/glyphOutlines.generated.ts` (the outlined print-shop text, from Arimo in `scripts/fonts/arimo/`) is up to date. After changing the font, the glyph set or `src/print/helveticaMetrics.ts`, run **`npm run generate:glyphs`** and commit the result.
-- **`npm run check:shop`** (`scripts/check-shop.ts`): the print-shop size catalogue and frozen size codes, page sizes for every bleed, outlined text, the compact banner, the board geometry and end-stops, the presets, and every rendered shop sheet SVG.
-- **`npm run check:home-golden`**: the home ("My printer") sheet SVGs match `scripts/home-golden.json`. Only for a deliberate change to home output, run **`npm run check:home-golden -- --update`** and commit the result.
+- **`npm run check:shop`** (`scripts/check-shop.ts`): the print-shop size catalogue and frozen size codes, page sizes for every bleed, outlined text, the compact banner, the board geometry and end-stops, the presets, and every rendered shop sheet SVG, including where its board is drawn and what its QR code says.
+- **`npm run check:golden`** (`scripts/check-golden.ts`): the printed SVGs of the home ("My printer") charts and of four print-shop boards match `scripts/golden.json`. Only for a deliberate change to printed output, run **`npm run check:golden -- --update`** and commit the result.
 
-`npm run check:all` runs the build and then **`npm run check:shop-pdf`**, which builds print-shop PDFs in Chrome (via `playwright-core`; set `PLAYWRIGHT_CHANNEL=msedge` for Edge) and checks their page boxes, crop marks, that they carry no fonts, and their link. Run it before a release.
+`npm run check:all` runs the build and then two checks of the real PDFs, which need Chrome (via `playwright-core`; set `PLAYWRIGHT_CHANNEL=msedge` for Edge). Pull requests and releases run it too.
+
+- **`npm run check:home-pdf`** (`scripts/check-home-pdf.ts`): saves home PDFs from the app itself and checks that the assembly guide comes first, the pages are the size of the paper, print scaling is off, and every black square is exactly its size and in its place.
+- **`npm run check:shop-pdf`** (`scripts/check-shop-pdf.ts`): builds print-shop PDFs and checks their page boxes, crop marks, CMYK colours, that they carry no fonts, and their link.
 
 ## Pull requests and dependencies
 
-Every pull request runs `.github/workflows/ci.yml`: `npm ci`, `npm run build` with all its checks, and **`npm run verify:opencv`**, which checks the committed marker table and the rendered board against the pinned OpenCV (needs [uv](https://docs.astral.sh/uv/)). A push to `main` deploys the site.
+Every pull request runs `.github/workflows/ci.yml`: `npm ci`, `npm run check:all`, and **`npm run verify:opencv`**, which checks the committed marker table and the printed boards against the pinned OpenCV (needs [uv](https://docs.astral.sh/uv/)). A push to `main` deploys the site.
 
 npm packages are pinned to exact versions (`.npmrc` keeps new ones exact), and OpenCV is pinned in `scripts/requirements-opencv.txt`. If `verify:opencv` fails after an OpenCV bump, printed markers no longer match what OpenCV detects: that is a chart change and needs a major version, not just a regenerated table.
 
@@ -56,7 +59,7 @@ Regenerate with **`scripts/export_dict4x4_250_ts.py`** (OpenCV installed), or ru
 
 #### One-command sync (PowerShell or bash)
 
-From anywhere on your machine, these scripts resolve the **repo root** from their path under `scripts/`, then **`Set-Location` / `cd`** there and run the flow. They require **`uv`**, **`npm`**, and **`npx`** (for the raster check). They run **`npm install`** only when `node_modules` is missing, create **`.venv`** with `uv` if `.venv\Scripts\python.exe` (Windows) or `.venv/bin/python` (Unix) is missing, install the pinned **`scripts/requirements-opencv.txt`** into that venv, run **`scripts/export_dict4x4_250_ts.py`** (writes **`src/skelly-charuco/dict4x4_250_rot0.ts`**), then **`scripts/verify_charuco_raster.py`**. They always remove **`.tmp_ts_charuco_gray.bin`** at the repo root in a **`finally`/`trap`** (including on failure). **`.venv`** is left in place for faster later runs.
+From anywhere on your machine, these scripts resolve the **repo root** from their path under `scripts/`, then **`Set-Location` / `cd`** there and run the flow. They require **`uv`**, **`npm`**, and **`npx`** (for the board check). They run **`npm install`** only when `node_modules` is missing, create **`.venv`** with `uv` if `.venv\Scripts\python.exe` (Windows) or `.venv/bin/python` (Unix) is missing, install the pinned **`scripts/requirements-opencv.txt`** into that venv, run **`scripts/export_dict4x4_250_ts.py`** (writes **`src/skelly-charuco/dict4x4_250_rot0.ts`**), then **`scripts/verify_charuco_raster.py`**. **`.venv`** is left in place for faster later runs.
 
 **Windows (PowerShell 5.1+):**
 
@@ -64,7 +67,7 @@ From anywhere on your machine, these scripts resolve the **repo root** from thei
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\opencv-dict-sync.ps1
 ```
 
-Run `powershell` with **`-File`** pointing at this script (a relative path is fine when your current directory is the repo root; otherwise use an **absolute** path — the script still discovers the repo root from the script file’s location). If execution policy blocks `.\scripts\opencv-dict-sync.ps1`, use **`-ExecutionPolicy Bypass`** as shown. On success you should see the verifier print a byte-for-byte **OK** line and **`OK: OpenCV dict -> TypeScript export and raster check completed.`**
+Run `powershell` with **`-File`** pointing at this script (a relative path is fine when your current directory is the repo root; otherwise use an **absolute** path — the script still discovers the repo root from the script file’s location). If execution policy blocks `.\scripts\opencv-dict-sync.ps1`, use **`-ExecutionPolicy Bypass`** as shown. On success you should see the verifier print an **OK** line and **`OK: OpenCV dict -> TypeScript export and raster check completed.`**
 
 You can also run `.\scripts\opencv-dict-sync.ps1` from the repo root if your execution policy allows it.
 
@@ -97,6 +100,6 @@ python scripts/export_dict4x4_250_ts.py
 python scripts/verify_charuco_raster.py
 ```
 
-`verify_charuco_raster.py` renders the same board with `cv2.aruco.CharucoBoard.generateImage` and checks it matches `renderCharucoBoardGray` from TypeScript (defaults: 640×480, 5×3 squares, 54 mm square, marker ratio 0.8; override with `--width`, `--height`, etc.). It also prints the Python/OpenCV versions recorded in `src/skelly-charuco/dict4x4_250_rot0.ts` vs the OpenCV version in the current interpreter.
+`verify_charuco_raster.py` draws the board SVGs that sheets are printed from, for boards up to 20 × 25 squares (all 250 markers), and checks that every edge is within 1 px (1/12 mm) of `cv2.aruco.CharucoBoard.generateImage` and that OpenCV detects every marker and corner.
 
 Equivalently, `npm run verify:opencv-raster` runs the verifier via `uv run` with the pinned OpenCV (install [uv](https://docs.astral.sh/uv/) first).

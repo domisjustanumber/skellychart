@@ -37,7 +37,7 @@ Pricing and specs come from rigid-board products, not paper posters or plan prin
   - Bleed is a select with a fixed list; there is no free-form entry.
   - All of it is written in the link. The link always wins. `localStorage` (inside try/catch) only seeds the bleed and marks choices for a fresh shop session.
 - **Preview matches the PDF.** One shop SVG, including the outer media area with any marks and slug, feeds both the preview and the PDF.
-- **Home mode is protected by a golden check of the SVG output.** PDFs are never byte-identical, because CreationDate and /ID change on every export. `check:presets`, `check:banner` and `check:home-golden` must keep passing without `--update`.
+- **Home mode is protected by a golden check of the SVG output.** PDFs are never byte-identical, because CreationDate and /ID change on every export. `check:presets`, `check:banner` and `check:golden` must keep passing without `--update`.
 - **Black stays DeviceGray `0 g`/`0 G` in phase 1**, which shops print as K100. CMYK is phase 2.
 - **No ICC profile, no OutputIntent, never claim PDF/X** for now (see Phase 2, Colour profile).
 - **No version bump: shop mode ships in v2.0.0**, with `CHARUCO_PRINT_LABEL_SPEC_VERSION` staying at 2. v2 has not been published, so no printed v2 chart or link exists yet. The new layout and the `t` field are part of v2's format from the first release.
@@ -393,11 +393,11 @@ Each step leaves the app shippable. The UI first appears at step 8a.
 
 Only 975 of the 1521 grids in 2-40 × 2-40 are valid boards. Every grid count in this plan uses the valid set.
 
-**0. Home golden check. Done (`b9a926e`, `033e2a6`).** `scripts/check-home-golden.ts` (`npm run check:home-golden`, with `--update`), already wired into `build`:
+**0. Home golden check. Done (`b9a926e`, `033e2a6`).** `scripts/check-golden.ts` (`npm run check:golden`, with `--update`), already wired into `build`:
 - It runs the real home pipeline (`renderCharucoPrintSvg`: board, banner, QR, logo from `public/freemocap-logo.svg`, guide) under tsx, with `cooperativeYield: false`.
 - Only the tape labels' canvas measure is stubbed, with fixed Helvetica metrics.
 - It covers 18 charts: every paper × the 3 distance presets, plus six multi-sheet grids with the guide.
-- It writes the SHA-256 of each chart's SVGs, LF-normalised (Git checks the logo out as CRLF on Windows), to `scripts/home-golden.json`.
+- It writes the SHA-256 of each chart's SVGs, LF-normalised (Git checks the logo out as CRLF on Windows), to `scripts/golden.json`.
 
 **0b. Logo flatten (needed for a font-free, ExtGState-free shop PDF). Done (`524bd25`).**
 - In `public/freemocap-logo.svg`, path988 (`.st3`, #365D5F at opacity 0.15) had exactly the same geometry as path968 (`.st2`), with nothing painted between them.
@@ -421,7 +421,7 @@ Only 975 of the 1521 grids in 2-40 × 2-40 are valid boards. Every grid count in
 
 It also asserts the writer-to-parser round trip for every size × every bleed in the select × marks × unit, that the writer never emits `b0`, `g` or a bare default, that `w10h8s100t12i` (42 B) is QR version 3, and that the worst case (`w20h25s44t12ib6.35cg`, 49 B, and the same with version `2.10.10`) is at most version 4.
 
-*Verify:* `check:links`, `check:home-golden`, `tsc`.
+*Verify:* `check:links`, `check:golden`, `tsc`.
 
 **2. Size catalogue (`src/print/shopSizes.ts`, pure, no DOM). Done (`7181759`), reworked (`5698a35`).**
 - Built: `ShopSize`, `SHOP_SIZES` (codes 0-12), `shopSizeGroups()` (toggled unit first, each by area), `SHOP_TRIM_MAX_MM = [914.4, 1219.2]`, `fitsShopTrimCap()`, `shopBleedChoices()` (the fixed select list), `bleedMmForUnit()`, `pageSizeMm(trim, bleedMm, cropMarks)` = trim + 2M, `SHOP_INCH_REGIONS` and `shopUnitForRegion()`, and labels in both units (`formatShopTrim`, `shopSizeOptionLabel`, `formatShopBleed`).
@@ -448,7 +448,7 @@ It also asserts the writer-to-parser round trip for every size × every bleed in
 - The write-in label is centred with a `capHeightEm` param (default 0.718; the shop renderer passes `GLYPH_CAP_HEIGHT_EM`), instead of importing the generated table, so it stays out of the home bundle.
 - `compactBannerMinWidthPx()` and `compactBannerHeightMm()`; the layout also returns `infoLeft`.
 
-*Verified:* `check:banner` and `check:home-golden` unchanged; `check:shop` asserts the height is 28.5 mm for every square length up to `SHOP_SQUARE_MM_MAX`, every grid and version (one value per distinct printed width), that the minimum width is ≤ 110 mm (95.2 mm today) and exact.
+*Verified:* `check:banner` and `check:golden` unchanged; `check:shop` asserts the height is 28.5 mm for every square length up to `SHOP_SQUARE_MM_MAX`, every grid and version (one value per distinct printed width), that the minimum width is ≤ 110 mm (95.2 mm today) and exact.
 
 **5. Shop geometry and feasibility (new `src/print/shopLayout.ts`). Done (`93102c1`).**
 - With standard sizes only, shop geometry lives in its own pure module instead of threading a `SheetProfile` through the home functions (`feasibilityRules.ts`, `tiling.ts`, `charucoLayout.ts` are unchanged). Step 8 calls the shop functions in shop mode.
@@ -465,10 +465,10 @@ It also asserts the writer-to-parser round trip for every size × every bleed in
 - the valid squares are contiguous from 10 mm;
 - the largest grids match the "What the cap allows" table.
 
-`check:presets` and `check:home-golden` stay unchanged.
+`check:presets` and `check:golden` stay unchanged.
 
 **6. Shop sheet SVG (new `src/print/shopSheet.ts`; small refactors in `svgAssemblyCore.ts`, `svgUtils.ts`). Done.**
-- Built as specified. `svgCornerMarker` and `svgCharucoBoardInfoBlock` (since folded into `svgTextLines` in `svgPrimitives.ts`) take an optional `SvgTextEmitter` with `outlineText`'s signature (home output is byte-identical, per `check:home-golden`). `renderShopPrintSvg()` builds the shop link, QR and logo and refuses without the logo; `resolveLogoForPrint` is exported from `svgDocument.ts`. The slug parts are `pdfLabels.shopSlugParts`. Content is placed on whole px from the layout (sub-0.05 mm). Load `shopSheet.ts` with `await import()`, and extend `check:dist` then to assert the `@license OFL-1.1` header in the built chunk (step 8a).
+- Built as specified. `svgCornerMarker` and `svgCharucoBoardInfoBlock` (since folded into `svgTextLines` in `svgPrimitives.ts`) take an optional `SvgTextEmitter` with `outlineText`'s signature (home output is byte-identical, per `check:golden`). `renderShopPrintSvg()` builds the shop link, QR and logo and refuses without the logo; `resolveLogoForPrint` is exported from `svgDocument.ts`. The slug parts are `pdfLabels.shopSlugParts`. Content is placed on whole px from the layout (sub-0.05 mm). Load `shopSheet.ts` with `await import()`, and extend `check:dist` then to assert the `@license OFL-1.1` header in the built chunk (step 8a).
 - In `svgAssemblyCore.ts`, export `svgCornerMarker` (`106-129`) and `svgCharucoBoardInfoBlock` (`202-223`) with an optional `text` emitter. The default produces today's exact `<text>` markup.
 - `renderShopSheetSvg({X, Y, s, layout, qr, logo, version, url, bleedMm, cropMarks})` returns `{svg, mediaMm, trimBoxMm, bleedBoxMm}`:
   - a white root;
@@ -597,12 +597,12 @@ It also asserts the writer-to-parser round trip for every size × every bleed in
 - No version bump (v2 is unpublished). Run `check:banner` to confirm the home banner rows did not change.
 - The banner-size skill noted that shop banners are sized at runtime, and that glyphs must be regenerated (`generate:glyphs`) when the font, the glyph set or `helveticaMetrics.ts` change. Both banners are now sized at runtime, so the skill and its generated table are gone; the glyph rule is in the README.
 - Add a README section.
-- `build` runs `check:links`, `check:glyphs`, `check:shop` and `check:home-golden` (already wired).
+- `build` runs `check:links`, `check:glyphs`, `check:shop` and `check:golden` (already wired).
 - Update the "Control priority rules" and "Multi-sheet print layout" memory notes with the approved shop exceptions: always 1 sheet, no guide, and X/Y end-stop at the size limit.
 
 ## Phase 2
 
-**Status: built on branch `print-shop-cmyk` (cut from `print-shop`), without a physical proof first, at the user's request (2026-10-28).** As built: `SHOP_RICH_BLACK_FILL` and `SHOP_CMYK_BY_RGB` in `shopSheet.ts`; `renderCharucoBoardSvgFragment` takes a `fill` (home keeps `#000`); `pdfExport.ts` wraps the three colour setters (`useShopCmyk`) and starts each page with `0 0 0 1 K` / `0 0 0 1 k`. `check:shop` asserts every colour a shop sheet paints is in the table and the squares carry the sentinel; `check:home-golden` asserts the sentinel never reaches home output; `check:shop-pdf` asserts DeviceCMYK only, every value from the table, with C60 K100 and K100 present. The slug ends with "CMYK - PRINT AS SUPPLIED" (dropped first when space runs out) and the PDF subject with " - CMYK, print as supplied". **Still to do: a physical proof from a FedEx or Staples shop.**
+**Status: built on branch `print-shop-cmyk` (cut from `print-shop`), without a physical proof first, at the user's request (2026-10-28).** As built: `SHOP_RICH_BLACK_FILL` and `SHOP_CMYK_BY_RGB` in `shopSheet.ts`; `renderCharucoBoardSvgFragment` takes a `fill` (home keeps `#000`); `pdfExport.ts` wraps the three colour setters (`useShopCmyk`) and starts each page with `0 0 0 1 K` / `0 0 0 1 k`. `check:shop` asserts every colour a shop sheet paints is in the table and the squares carry the sentinel; `check:golden` asserts the sentinel never reaches home output; `check:shop-pdf` asserts DeviceCMYK only, every value from the table, with C60 K100 and K100 present. The slug ends with "CMYK - PRINT AS SUPPLIED" (dropped first when space runs out) and the PDF subject with " - CMYK, print as supplied". **Still to do: a physical proof from a FedEx or Staples shop.**
 
 **CMYK, with cyan added to the large black areas.** Shop only; home stays DeviceGray/RGB.
 - **The build (kept as asked):** C60 M0 Y0 K100 is the standard cyan-only "cool" black, 160% total ink. It is well under the 220-250% limits for paper, wide format and RIPs. K stays 100 in every black, because carbon K gives the IR density, and CMY-only black is never used. The neutral alternative is 60/40/40/100.
@@ -689,7 +689,7 @@ None.
 
 **Resolved (2026-10-28)**
 - Shop distance presets: close 7×5 at 32 mm, near 5×3 at 100 mm, far 3×5 at the largest square on A2 / 18×24 in (step 8b).
-- `check:home-golden` and its JSON stay committed for good, and run in `build`.
+- `check:golden` and its JSON stay committed for good, and run in `build`.
 - X/Y end-stop at the selected size, the 36 in trim cap and the 250-marker limit: approved.
 - Quiet zone: capped, E = min(25, max(10, s/4)).
 - Default size: standard sizes only, no Fit or custom; the default is the smallest standard size that fits.

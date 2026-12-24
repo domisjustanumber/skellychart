@@ -17,8 +17,9 @@ import {
 } from '../print/charucoLayout.js';
 import {paperById, type PaperId} from '../print/papers.js';
 import type {PrintedChart} from '../print/svgDocument.js';
-import type {LinkTarget, PrintMode, ShopPrintOptions, ShopSizeId, ShopUnit} from '../print/charucoDocUrl.js';
-import {SHOP_SQUARE_MM_MAX, shopUnitForRegion} from '../print/shopSizes.js';
+import type {LinkTarget, PrintMode} from '../print/charucoDocUrl.js';
+import {SHOP_SQUARE_MM_MAX, type ShopPrintOptions, type ShopSizeId, type ShopUnit, shopUnitForRegion} from '../print/shopSizes.js';
+import type {ShopBoard} from '../print/shopSheet.js';
 import {maxShopGridForSquare, maxShopSquareMm, resolveShopDistancePlan, shopSheetLayout, snapShopSquareMm} from '../print/shopLayout.js';
 import {defaultPaperId, defaultRegion, prefersImperialUnits} from './locale.js';
 
@@ -159,8 +160,18 @@ export function shopLayoutNow() {
         : null;
 }
 
-export function shopOptions(): ShopPrintOptions {
+function shopOptions(): ShopPrintOptions {
     return {bleed: state.shopBleed, cropMarks: state.shopCropMarks, colour: 'colour'};
+}
+
+/** The print-shop board as the controls set it now, or `null` (home mode, or it does not fit); see {@link snapshotChart}. */
+export function snapshotShopBoard(): ShopBoard | null {
+    const layout = shopLayoutNow();
+    if (!layout) {
+        return null;
+    }
+    const {squaresX, squaresY, squareMm, shopUnit} = state;
+    return {squaresX, squaresY, squareMm, layout, size: {id: layout.sizeId, unit: shopUnit}, options: shopOptions()};
 }
 
 /** What the chart link and QR describe: the home paper and banner, or the print-shop board and its options. */

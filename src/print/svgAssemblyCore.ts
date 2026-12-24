@@ -200,7 +200,7 @@ export async function renderCharucoPrintSvgCore(params: PrintSvgAssemblyParams):
     // `layoutOriginBanner`), so it fits.
     let originBanner: ReturnType<typeof originBannerSvg> | null = null;
     if (bannerOnChart && pages.some((p) => p.isOriginPage)) {
-        originBanner = originBannerSvg(bannerInputs, paperWMm, paperHMm, 'chart');
+        originBanner = originBannerSvg(bannerInputs, safe, 'chart');
         const bannerMaxPx = safe.top + originTopReservePx;
         if (originBanner.bottom > bannerMaxPx) {
             throw new Error(`Origin banner is ${originBanner.bottom - bannerMaxPx} px taller than its reserved strip on a ${paperWMm} mm sheet.`);

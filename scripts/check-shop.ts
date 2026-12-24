@@ -6,7 +6,7 @@
 import './useLogo.js';
 import fs from 'node:fs';
 import {DEV_APP_VERSION, displayAppVersion} from '../src/appVersion.js';
-import {parseCharucoQrSearchParams, SHOP_SIZE_LINK_CODES, shopStandardBleedMm} from '../src/print/charucoDocUrl.js';
+import {parseCharucoQrSearchParams} from '../src/print/charucoDocUrl.js';
 import {GLYPH_CAP_HEIGHT_EM, GLYPH_OUTLINES, GLYPH_X_HEIGHT_EM} from '../src/print/glyphOutlines.generated.js';
 import {helveticaTextWidthPx} from '../src/print/helveticaMetrics.js';
 import {canOutlineText, outlineText} from '../src/print/outlineText.js';
@@ -46,6 +46,7 @@ import {
     formatShopTrim,
     pageSizeMm,
     shopBleedChoices,
+    shopStandardBleedMm,
     shopSizeGroups,
     shopSizeOptionLabel,
     shopUnitForRegion,
@@ -71,12 +72,12 @@ const FROZEN: Record<number, [string, number, number]> = {
     11: ['600x900mm', 600, 900],
     12: ['900x1200mm', 900, 1200],
 };
-if (SHOP_SIZE_LINK_CODES.length < Object.keys(FROZEN).length) {
-    failures.push('a frozen shop size code was removed');
+if (new Set(SHOP_SIZES.map((s) => s.linkCode)).size !== SHOP_SIZES.length) {
+    failures.push('two shop sizes share a link code');
 }
 for (const [code, [id, w, h]] of Object.entries(FROZEN)) {
-    const size = SHOP_SIZES[Number(code)];
-    if (SHOP_SIZE_LINK_CODES[Number(code)] !== id || size?.id !== id || size.code !== Number(code) || !near(size.wMm, w) || !near(size.hMm, h)) {
+    const size = SHOP_SIZES.find((s) => s.linkCode === Number(code));
+    if (size?.id !== id || !near(size.wMm, w) || !near(size.hMm, h)) {
         failures.push(`code ${code} must stay ${id} (${w} × ${h} mm), got ${JSON.stringify(size)}`);
     }
 }
@@ -356,7 +357,7 @@ for (const size of SHOP_SIZES) {
             for (const cropMarks of [false, true]) {
                 const options = {bleed, cropMarks, colour: 'colour' as const};
                 const shopSize = {id: size.id, unit};
-                const r = await renderShopPrintSvg({squaresX, squaresY, squareMm, layout, size: shopSize, options});
+                const r = renderShopPrintSvg({squaresX, squaresY, squareMm, layout, size: shopSize, options});
                 const b = bleedMmForUnit(bleed, unit);
                 const label = `${size.id} ${unit} bleed ${b} mm${cropMarks ? ' + crop marks' : ''}`;
                 const found = FORBIDDEN.filter((t) => r.svg.includes(t));

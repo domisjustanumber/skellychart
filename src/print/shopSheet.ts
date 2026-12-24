@@ -7,13 +7,13 @@
  */
 import {APP_VERSION_DISPLAY} from '../appVersion.js';
 import {renderCharucoBoardSvgFragment} from '../charuco/board.js';
-import {buildCharucoDocumentationUrl, type ShopPrintOptions, type ShopSizeChoice} from './charucoDocUrl.js';
+import {buildCharucoDocumentationUrl} from './charucoDocUrl.js';
 import {PIXELS_PER_MM} from './constants.js';
 import {GLYPH_CAP_HEIGHT_EM} from './glyphOutlines.generated.js';
 import {helveticaTextWidthPx} from './helveticaMetrics.js';
 import {interpolate, pdfLabels} from './labels.js';
-import {layoutOriginBanner} from './originBannerLayout.js';
-import {svgOriginBannerParts} from './originBannerSvg.js';
+import {layoutCompactBanner} from './originBannerLayout.js';
+import {svgBannerParts} from './originBannerSvg.js';
 import {outlineText} from './outlineText.js';
 import {resolveQrLinkSourceUrl} from './qrLinkTarget.js';
 import {generateQrSvgFragment} from './qrSvg.js';
@@ -23,6 +23,8 @@ import {
     formatShopTrim,
     SHOP_CROP_MARK_LENGTH_MM,
     shopMediaMarginMm,
+    type ShopPrintOptions,
+    type ShopSizeChoice,
 } from './shopSizes.js';
 import {printedBoard, svgCornerMarker} from './svgPrimitives.js';
 import {svgRootOuterSizeAttrsUnit, svgSheetRoot} from './svgUtils.js';
@@ -65,23 +67,23 @@ export interface PageBoxMm {
     h: number;
 }
 
-export interface ShopSheetSvg {
-    svg: string;
-    mediaMm: {w: number; h: number};
-    trimBoxMm: PageBoxMm;
-    bleedBoxMm: PageBoxMm;
-}
-
-export interface ShopSheetParams {
+/** A print-shop board as laid out on its size, and how to print it. */
+export interface ShopBoard {
     squaresX: number;
     squaresY: number;
     squareMm: number;
     layout: ShopLayout;
     size: ShopSizeChoice;
     options: ShopPrintOptions;
-    /** Chart link the QR encodes (with the shop `t` field). */
-    qrSvgFragment: string;
-    version?: string;
+}
+
+export interface ShopSheetSvg {
+    svg: string;
+    mediaMm: {w: number; h: number};
+    trimBoxMm: PageBoxMm;
+    bleedBoxMm: PageBoxMm;
+    /** The chart link its QR opens (with the shop `t` field). */
+    chartUrl: string;
 }
 
 /** Slug text, dropping parts from the right until it fits `maxWidthPx` (outlined text advances by the AFM widths). */
@@ -95,12 +97,12 @@ function slugLine(parts: string[], fontPx: number, maxWidthPx: number): string {
     return '';
 }
 
-/** Renders the print-shop sheet for a board already laid out on its size. */
-export function renderShopSheetSvg(p: ShopSheetParams): ShopSheetSvg {
+/** Renders the print-shop sheet with its QR. */
+export function renderShopPrintSvg({squaresX, squaresY, squareMm, layout, size, options}: ShopBoard): ShopSheetSvg {
     const ppm = PIXELS_PER_MM;
-    const {squaresX, squaresY, squareMm, layout, options} = p;
-    const version = p.version ?? APP_VERSION_DISPLAY;
-    const bleedMm = bleedMmForUnit(options.bleed, p.size.unit);
+    const version = APP_VERSION_DISPLAY;
+    const chartUrl = buildCharucoDocumentationUrl(resolveQrLinkSourceUrl(), squaresX, squaresY, squareMm, {kind: 'shop', size, options});
+    const bleedMm = bleedMmForUnit(options.bleed, size.unit);
     const marginMm = shopMediaMarginMm(bleedMm, options.cropMarks);
     const mediaW = layout.trimWMm + 2 * marginMm;
     const mediaH = layout.trimHMm + 2 * marginMm;
@@ -115,21 +117,14 @@ export function renderShopSheetSvg(p: ShopSheetParams): ShopSheetSvg {
     const boardX = cx + Math.round((contentW - boardW) / 2);
     const boardY = cy + bannerH;
 
-    const banner = layoutOriginBanner({
-        variant: 'compact',
-        box: {leftPx: cx, rightPx: cx + contentW, topPx: cy},
-        capHeightEm: GLYPH_CAP_HEIGHT_EM,
-        paperWMm: 0,
-        paperHMm: 0,
-        version,
-        squareLengthMm: squareMm,
-        squaresX,
-        squaresY,
-    });
+    const banner = layoutCompactBanner(
+        {version, squareLengthMm: squareMm, squaresX, squaresY, capHeightEm: GLYPH_CAP_HEIGHT_EM},
+        {left: cx, top: cy, right: cx + contentW},
+    );
 
     const {geom} = printedBoard(squaresX, squaresY, squareMm);
     const trimParts = [
-        ...svgOriginBannerParts(banner, p, outlineText),
+        ...svgBannerParts(banner, generateQrSvgFragment(chartUrl), outlineText),
         `<svg x="${boardX}" y="${boardY}" width="${boardW}" height="${boardH}" viewBox="0 0 ${boardW} ${boardH}" overflow="hidden">` +
             `<rect width="${boardW}" height="${boardH}" fill="#fff"/>` +
             renderCharucoBoardSvgFragment(boardW, boardH, geom, undefined, SHOP_RICH_BLACK_FILL) +
@@ -161,7 +156,7 @@ export function renderShopSheetSvg(p: ShopSheetParams): ShopSheetSvg {
 
         const fontPx = SLUG_FONT_MM * ppm;
         const vars = {
-            trim: formatShopTrim(layout.trimWMm, layout.trimHMm, p.size.unit),
+            trim: formatShopTrim(layout.trimWMm, layout.trimHMm, size.unit),
             squaresX,
             squaresY,
             mm: squareMm,
@@ -186,31 +181,6 @@ export function renderShopSheetSvg(p: ShopSheetParams): ShopSheetSvg {
         mediaMm: {w: mediaW, h: mediaH},
         trimBoxMm: {x: marginMm, y: marginMm, w: layout.trimWMm, h: layout.trimHMm},
         bleedBoxMm: {x: marginMm - bleedMm, y: marginMm - bleedMm, w: layout.trimWMm + 2 * bleedMm, h: layout.trimHMm + 2 * bleedMm},
-    };
-}
-
-/** Renders the print-shop sheet with its QR (the shop link). */
-export async function renderShopPrintSvg(params: {
-    squaresX: number;
-    squaresY: number;
-    squareMm: number;
-    layout: ShopLayout;
-    size: ShopSizeChoice;
-    options: ShopPrintOptions;
-}): Promise<ShopSheetSvg & {chartUrl: string}> {
-    const chartUrl = buildCharucoDocumentationUrl(
-        resolveQrLinkSourceUrl(),
-        params.squaresX,
-        params.squaresY,
-        params.squareMm,
-        {kind: 'shop', size: params.size, options: params.options},
-    );
-    const qrSvgFragment = generateQrSvgFragment(chartUrl);
-    return {
-        ...renderShopSheetSvg({
-            ...params,
-            qrSvgFragment,
-        }),
         chartUrl,
     };
 }
@@ -219,21 +189,15 @@ export async function renderShopPrintSvg(params: {
  * PDF document properties for the print-shop file. The subject carries the same facts as the slug and the
  * order note (100%, trim, square size); the keywords carry the chart link.
  */
-export function shopPdfProperties(p: {
-    squaresX: number;
-    squaresY: number;
-    squareMm: number;
-    layout: ShopLayout;
-    size: ShopSizeChoice;
-    chartUrl: string;
-    version?: string;
-}): {title: string; subject: string; keywords: string; creator: string} {
-    const version = p.version ?? APP_VERSION_DISPLAY;
-    const trim = formatShopTrim(p.layout.trimWMm, p.layout.trimHMm, p.size.unit).replace(/ × /g, ' x ');
+export function shopPdfProperties(
+    {squaresX, squaresY, squareMm, layout, size}: Omit<ShopBoard, 'options'>,
+    chartUrl: string,
+): {title: string; subject: string; keywords: string; creator: string} {
+    const trim = formatShopTrim(layout.trimWMm, layout.trimHMm, size.unit).replace(/ × /g, ' x ');
     return {
-        title: `FreeMoCap ChArUco calibration board ${p.squaresX} x ${p.squaresY}, ${p.squareMm} mm squares`,
-        subject: `Trim ${trim} - print at 100%, do not scale - square ${p.squareMm} mm - CMYK, print as supplied`,
-        keywords: `FreeMoCap, ChArUco, calibration, print shop, ${p.chartUrl}`,
-        creator: `skellychart v${version}`,
+        title: `FreeMoCap ChArUco calibration board ${squaresX} x ${squaresY}, ${squareMm} mm squares`,
+        subject: `Trim ${trim} - print at 100%, do not scale - square ${squareMm} mm - CMYK, print as supplied`,
+        keywords: `FreeMoCap, ChArUco, calibration, print shop, ${chartUrl}`,
+        creator: `skellychart v${APP_VERSION_DISPLAY}`,
     };
 }

@@ -16,7 +16,8 @@ import {
 import {isPaperId, PAPERS} from './print/papers.js';
 import {printedSheetCount} from './print/tiling.js';
 import {perfLog} from './print/perfDebug.js';
-import type {PrintMode, ShopSizeId} from './print/charucoDocUrl.js';
+import type {PrintMode} from './print/charucoDocUrl.js';
+import type {ShopSizeId} from './print/shopSizes.js';
 import {smallestFittingShopSize} from './print/shopLayout.js';
 import {
     applyThemePreference,

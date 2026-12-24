@@ -10,16 +10,11 @@ import {
     buildCharucoDocumentationUrl,
     packedChartQueryValue,
     parseCharucoQrSearchParams,
-    SHOP_SIZE_LINK_CODES,
-    shopSizeNativeUnit,
-    shopStandardBleedMm,
     type ParsedCharucoQrQuery,
-    type ShopPrintOptions,
-    type ShopSizeChoice,
-    type ShopUnit,
 } from '../src/print/charucoDocUrl.js';
 import {compareChartVersions, parseChartVersion} from '../src/print/chartVersion.js';
 import {PAPERS} from '../src/print/papers.js';
+import {SHOP_SIZES, shopStandardBleedMm, type ShopPrintOptions, type ShopSizeChoice, type ShopUnit} from '../src/print/shopSizes.js';
 
 const SOURCE_URL = 'https://skelly.cam/c/';
 const failures: string[] = [];
@@ -93,9 +88,8 @@ for (const value of ['2.0.0w12h9s50np0', '2.0.0w12h9s50p0nn']) {
 expect('b=2.0.0w12h9s50t1n', {...board, banner: true, printMode: 'shop', shopSize: null, shopSizeError: true});
 
 // Print-shop sizes: every standard code, with and without a toggle unit.
-SHOP_SIZE_LINK_CODES.forEach((id, code) => {
-    const native = shopSizeNativeUnit(id);
-    expect(`b=2.0.0w12h9s50t${code}`, shop({id, unit: native}));
+SHOP_SIZES.forEach(({id, unit, linkCode: code}) => {
+    expect(`b=2.0.0w12h9s50t${code}`, shop({id, unit}));
     expect(`b=2.0.0w12h9s50t${code}m`, shop({id, unit: 'mm'}));
     expect(`b=2.0.0w12h9s50t${code}i`, shop({id, unit: 'in'}));
 });
@@ -142,7 +136,7 @@ for (const tail of ['', 'm', 'i', 'me', '841x594m', '24.5x36i', 'x', 'tx', '24x3
 }
 // Garbled options keep the size and fall back to the defaults.
 for (const tail of ['1bx', '1b99', '1b30', '1b25.001', '1gc', '1eb5', '1cc', '1e5', '1b', '1b5.1234', '1ce', '4mbz']) {
-    const size = tail.startsWith('4') ? {id: 'a1', unit: 'mm'} : {id: '24x36in', unit: 'in'};
+    const size: ShopSizeChoice = tail.startsWith('4') ? {id: 'a1', unit: 'mm'} : {id: '24x36in', unit: 'in'};
     expect(`b=2.0.0w12h9s50t${tail}`, {...board, printMode: 'shop', shopSize: size, shopOptions: DEFAULTS, shopOptionsError: true, shopSizeError: false});
 }
 
@@ -153,7 +147,7 @@ function effectiveBleedMm(bleed: ShopPrintOptions['bleed'], unit: ShopUnit): num
 const SELECT_BLEEDS: ShopPrintOptions['bleed'][] = ['std', {mm: 0}, {mm: 5}, {mm: 10}, {mm: 6.35}, {mm: 3}, {mm: 3.175}];
 const roundTripSizes: ShopSizeChoice[] = [];
 for (const unit of ['mm', 'in'] as const) {
-    for (const id of SHOP_SIZE_LINK_CODES) {
+    for (const {id} of SHOP_SIZES) {
         roundTripSizes.push({id, unit});
     }
 }

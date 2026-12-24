@@ -46,61 +46,14 @@ npm packages are pinned to exact versions (`.npmrc` keeps new ones exact), and O
 
 ## ArUco dictionary data
 
-The ArUco dictionary module **`src/skelly-charuco/dict4x4_250_rot0.ts`** is **checked in** and is **not** regenerated during `npm run build` (the build needs no OpenCV). Refresh it on your machine with **`npm run generate:aruco-dict`** (runs `scripts/export_dict4x4_250_ts.py` via `scripts/run-export-aruco-dict.ts`) or the PowerShell/bash sync scripts below.
-
-### Refresh dictionary data from OpenCV (optional)
+The ArUco dictionary module **`src/skelly-charuco/dict4x4_250_rot0.ts`** is **checked in** and is **not** regenerated during `npm run build` (the build needs no OpenCV). Refresh it on your machine with **`npm run generate:aruco-dict`** (needs [uv](https://docs.astral.sh/uv/getting-started/installation/)): it runs `scripts/export_dict4x4_250_ts.py` with the pinned OpenCV, then checks the printed boards against it.
 
 The committed TypeScript module under **`src/skelly-charuco/`** holds the first two rotation-0 bytes per marker id plus **`DICT_4X4_250_SOURCE_PYTHON_VERSION`** and **`DICT_4X4_250_SOURCE_OPENCV_VERSION`** from the OpenCV/Python run that last regenerated it. Compare those to your current environment when deciding whether to re-export after an OpenCV upgrade.
 
-Regenerate with **`scripts/export_dict4x4_250_ts.py`** (OpenCV installed), or run **`npm run generate:aruco-dict`**, which looks for a project `.venv` Python, `python`, Windows `py -3`, or **`uv run`** with the pinned OpenCV. The module exports:
+The module exports:
 
 - `DICT_4X4_250_SOURCE_PYTHON_VERSION`
 - `DICT_4X4_250_SOURCE_OPENCV_VERSION`
 - `DICT_4X4_250_ROT0_BYTES`
 
-#### One-command sync (PowerShell or bash)
-
-From anywhere on your machine, these scripts resolve the **repo root** from their path under `scripts/`, then **`Set-Location` / `cd`** there and run the flow. They require **`uv`**, **`npm`**, and **`npx`** (for the board check). They run **`npm install`** only when `node_modules` is missing, create **`.venv`** with `uv` if `.venv\Scripts\python.exe` (Windows) or `.venv/bin/python` (Unix) is missing, install the pinned **`scripts/requirements-opencv.txt`** into that venv, run **`scripts/export_dict4x4_250_ts.py`** (writes **`src/skelly-charuco/dict4x4_250_rot0.ts`**), then **`scripts/verify_charuco_raster.py`**. **`.venv`** is left in place for faster later runs.
-
-**Windows (PowerShell 5.1+):**
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\opencv-dict-sync.ps1
-```
-
-Run `powershell` with **`-File`** pointing at this script (a relative path is fine when your current directory is the repo root; otherwise use an **absolute** path — the script still discovers the repo root from the script file’s location). If execution policy blocks `.\scripts\opencv-dict-sync.ps1`, use **`-ExecutionPolicy Bypass`** as shown. On success you should see the verifier print an **OK** line and **`OK: OpenCV dict -> TypeScript export and raster check completed.`**
-
-You can also run `.\scripts\opencv-dict-sync.ps1` from the repo root if your execution policy allows it.
-
-**Linux / macOS / Git Bash:**
-
-```bash
-chmod +x scripts/opencv-dict-sync.sh   # once
-./scripts/opencv-dict-sync.sh
-```
-
-On Windows under Git Bash, the script expects a Unix-style `uv`-managed venv (it will use `.venv/Scripts/python.exe` when `.venv/bin/python` is not present).
-
-#### Using [uv](https://docs.astral.sh/uv/getting-started/installation/)
-
-One-shot (no venv to activate; uv pulls OpenCV for this command only):
-
-```bash
-uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/export_dict4x4_250_ts.py
-uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/verify_charuco_raster.py
-```
-
-Persistent venv at `.venv/` (ignored by git):
-
-```bash
-uv venv
-# Windows PowerShell: .\.venv\Scripts\Activate.ps1
-# Windows cmd: .venv\Scripts\activate.bat
-uv pip install -r scripts/requirements-opencv.txt
-python scripts/export_dict4x4_250_ts.py
-python scripts/verify_charuco_raster.py
-```
-
-`verify_charuco_raster.py` draws the board SVGs that sheets are printed from, for boards up to 20 × 25 squares (all 250 markers), and checks that every edge is within 1 px (1/12 mm) of `cv2.aruco.CharucoBoard.generateImage` and that OpenCV detects every marker and corner.
-
-Equivalently, `npm run verify:opencv-raster` runs the verifier via `uv run` with the pinned OpenCV (install [uv](https://docs.astral.sh/uv/) first).
+**`npm run verify:opencv-raster`** (`scripts/verify_charuco_raster.py`) draws the board SVGs that sheets are printed from, for boards up to 20 × 25 squares (all 250 markers), and checks that every edge is within 1 px (1/12 mm) of `cv2.aruco.CharucoBoard.generateImage` and that OpenCV detects every marker and corner.

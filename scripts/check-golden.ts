@@ -127,10 +127,10 @@ for (const [id, unit, squaresX, squaresY, squareMm, bleed, cropMarks] of [
         throw new Error(`${key}: does not fit`);
     }
     const board = {squaresX, squaresY, squareMm, layout, size: {id, unit}};
-    const {svg, chartUrl, ...boxes} = await renderShopPrintSvg({...board, options: {bleed, cropMarks, colour: 'colour'}});
+    const {svg, chartUrl, ...boxes} = renderShopPrintSvg({...board, options: {bleed, cropMarks, colour: 'colour'}});
     actual[key] = createHash('sha256')
         .update(lf(svg))
-        .update(JSON.stringify([boxes, shopPdfProperties({...board, chartUrl}), SHOP_CMYK_BY_RGB]))
+        .update(JSON.stringify([boxes, shopPdfProperties(board, chartUrl), SHOP_CMYK_BY_RGB]))
         .digest('hex');
 }
 

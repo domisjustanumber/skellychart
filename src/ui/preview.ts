@@ -10,9 +10,9 @@ import {printedSheetCount} from '../print/tiling.js';
 import {perfLog} from '../print/perfDebug.js';
 import {PIXELS_PER_MM} from '../print/constants.js';
 import {rgbCss} from '../print/svgUtils.js';
-import {mountScaleScene, scaleSceneMaxPxPerMm} from './scaleScene.js';
+import {mountScaleScene, type ScaleSceneChart, scaleSceneMaxPxPerMm} from './scaleScene.js';
 import {yieldToMain, yieldToMainUnlessAborted} from './yieldToMain.js';
-import {IMPERIAL, shopLayoutNow, shopOptions, snapshotChart, state} from './appState.js';
+import {IMPERIAL, snapshotChart, snapshotShopBoard, state} from './appState.js';
 import {byId} from './dom.js';
 import {shopSummaryText} from './shopControls.js';
 import {interpolate, S} from './strings.js';
@@ -71,7 +71,7 @@ export function schedulePreview(delayOverride: number | undefined, pointerGestur
     if (previewTimer) {
         clearTimeout(previewTimer);
     }
-    const scheduleBaselineMs = IS_DEV ? performance.now() : undefined;
+    const scheduleBaselineMs = performance.now();
     const delayMs =
         delayOverride !== undefined
             ? delayOverride
@@ -143,169 +143,139 @@ function thumb(caption: string | null, src: string, alt: string, border?: string
     return wrap;
 }
 
-async function runPreview(scheduleBaselineMs?: number, scheduledDelayMs?: number): Promise<void> {
+/** What the preview panel shows once its sheets are rendered. */
+interface PreviewContent {
+    thumbs: HTMLElement[];
+    scene: ScaleSceneChart;
+    /** Set when not every sheet has a thumbnail. */
+    truncated?: string;
+}
+
+/** A preview to render: what it draws is read from the controls when it is made, so a later change cannot mix two. */
+interface PreviewJob {
+    /** Assembly instructions only make sense when the chart spans several sheets. */
+    multi: boolean;
+    render(signal: AbortSignal): Promise<PreviewContent>;
+}
+
+function homePreview(): PreviewJob | null {
+    const chart = snapshotChart();
+    if (!chart) {
+        return null;
+    }
+    const {tiling} = chart;
+    const multi = tiling.pageCount > 1;
+    return {
+        multi,
+        async render(signal) {
+            // Only the thumbnails that are shown are rendered; sheet headers still count every chart sheet.
+            const {sheets, guide} = await renderCharucoPrintSvg(chart, {
+                maxSheets: MAX_PREVIEW_PAGES,
+                betweenSheets: () => yieldToMainUnlessAborted(signal),
+            });
+            const thumbs = sheets.map((svg, i) => {
+                const label = interpolate(S.pageLabel, {n: i + 1});
+                // A single sheet is the whole chart, so it has no page caption. Several share the full-chart
+                // blocks' palette, so each thumbnail matches its block's colour.
+                return multi
+                    ? thumb(label, svgToDataUrl(svg), label, `2px solid ${rgbCss(sheetColorRgb(i + 1, tiling.pageCount))}`)
+                    : thumb(null, svgToDataUrl(svg), label);
+            });
+            if (guide) {
+                // The assembly guide prints first and is unnumbered.
+                thumbs.unshift(thumb(S.assemblyGuideLabel, svgToDataUrl(guide), S.assemblyGuideLabel));
+            }
+            const widthMm = chart.squaresX * chart.squareMm;
+            const heightMm = chart.squaresY * chart.squareMm;
+            return {
+                thumbs,
+                // A single sheet is shown as printed; several as the assembled chart with its sheet numbers.
+                scene: multi
+                    ? {svg: svgAssembledChartWithSheetNumbers(chart, scaleSceneMaxPxPerMm(heightMm)), widthMm, heightMm, isSheet: false}
+                    : {svg: sheets[0]!, widthMm: tiling.paperWMm, heightMm: tiling.paperHMm, isSheet: true},
+                // Counts printed sheets, like the sheets stepper: the guide thumbnail is one of them.
+                truncated:
+                    tiling.pageCount > MAX_PREVIEW_PAGES
+                        ? interpolate(S.truncatedPreview, {shown: thumbs.length, total: printedSheetCount(tiling.pageCount)})
+                        : undefined,
+            };
+        },
+    };
+}
+
+/** The one board, exactly the SVG the PDF is made from (page, bleed, marks and slug). */
+function shopPreview(): PreviewJob | null {
+    const board = snapshotShopBoard();
+    if (!board) {
+        return null;
+    }
+    const alt = shopSummaryText(board.layout);
+    return {
+        multi: false,
+        async render() {
+            const {renderShopPrintSvg} = await import('../print/shopSheet.js');
+            const {svg, mediaMm, trimBoxMm: t} = renderShopPrintSvg(board);
+            const sheetImage = svgToDataUrl(svg);
+            // The scale scene shows the board as trimmed: the page cropped to its trim box.
+            const ppm = PIXELS_PER_MM;
+            const trimmed =
+                `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${t.x * ppm} ${t.y * ppm} ${t.w * ppm} ${t.h * ppm}">` +
+                `<image href="${sheetImage}" width="${mediaMm.w * ppm}" height="${mediaMm.h * ppm}"/></svg>`;
+            return {
+                thumbs: [thumb(null, sheetImage, alt)],
+                scene: {svg: trimmed, widthMm: t.w, heightMm: t.h, isSheet: true},
+            };
+        },
+    };
+}
+
+async function runPreview(scheduleBaselineMs: number, scheduledDelayMs: number): Promise<void> {
     previewAbort?.abort();
     previewAbort = new AbortController();
     const signal = previewAbort.signal;
 
-    const statusEl = byId('previewStatus') as HTMLParagraphElement;
+    const statusEl = byId('previewStatus');
     const panelPreview = byId('panelPreview');
+    const thumbs = byId('thumbGrid');
+    const trunc = byId('previewTruncated');
 
-    if (state.mode === 'shop') {
-        await runShopPreview(signal);
-        if (!signal.aborted) {
-            panelPreview.setAttribute('aria-busy', 'false');
-        }
-        return;
-    }
-
-    const chart = snapshotChart();
-    if (!chart) {
-        statusEl.textContent = '';
+    statusEl.textContent = '';
+    const job = state.mode === 'shop' ? shopPreview() : homePreview();
+    if (!job) {
         panelPreview.setAttribute('aria-busy', 'false');
         clearPreview();
         return;
     }
-    const {tiling} = chart;
-    const multi = tiling.pageCount > 1;
-    const thumbs = byId('thumbGrid');
-    const trunc = byId('previewTruncated');
-
     panelPreview.setAttribute('aria-busy', 'true');
-    statusEl.textContent = '';
-    // Assembly instructions only make sense when the chart spans several sheets.
-    byId('fullChartHint').classList.toggle('hidden', !multi);
+    byId('fullChartHint').classList.toggle('hidden', !job.multi);
     setThumbGridPlaceholder(S.loadingPreviews);
-    await yieldToMain();
-
     try {
-        const previewWallStart = IS_DEV ? performance.now() : 0;
-
-        // Only the thumbnails that are shown are rendered; sheet headers still count every chart sheet.
-        const printResult = await renderCharucoPrintSvg(chart, {
-            maxSheets: MAX_PREVIEW_PAGES,
-            betweenSheets: () => yieldToMainUnlessAborted(signal),
-        });
+        await yieldToMain();
+        const content = await job.render(signal);
         if (signal.aborted) {
             return;
         }
-
-        const tThumbs = IS_DEV ? performance.now() : 0;
-        const pageImages = printResult.sheets.map((svg) => svgToDataUrl(svg));
+        scaleScene?.update(content.scene);
+        trunc.classList.toggle('hidden', content.truncated === undefined);
+        trunc.textContent = content.truncated ?? '';
+        thumbs.replaceChildren(...content.thumbs);
+        await awaitPreviewImagesDecodedAndPaint(thumbs);
         if (IS_DEV) {
             perfLog(
-                'preview thumbs (svgToDataUrl × N)',
-                performance.now() - tThumbs,
-                `${pageImages.length} thumbs — each encodes full sheet SVG`,
+                'wall: schedulePreview → paint proxy',
+                performance.now() - scheduleBaselineMs,
+                `debounce target ${scheduledDelayMs}ms`,
             );
         }
-        // A single sheet is shown as printed; several as the assembled chart with its sheet numbers.
-        scaleScene?.update(
-            multi
-                ? {
-                      svg: svgAssembledChartWithSheetNumbers(chart, scaleSceneMaxPxPerMm(chart.squaresY * chart.squareMm)),
-                      widthMm: chart.squaresX * chart.squareMm,
-                      heightMm: chart.squaresY * chart.squareMm,
-                      isSheet: false,
-                  }
-                : {svg: printResult.sheets[0]!, widthMm: tiling.paperWMm, heightMm: tiling.paperHMm, isSheet: true},
-        );
-
-        const truncated = tiling.pageCount > MAX_PREVIEW_PAGES;
-        trunc.classList.toggle('hidden', !truncated);
-        if (truncated) {
-            // Counts printed sheets, like the sheets stepper: the guide thumbnail is one of them.
-            trunc.textContent = interpolate(S.truncatedPreview, {
-                shown: pageImages.length + (multi ? 1 : 0),
-                total: printedSheetCount(tiling.pageCount),
-            });
-        }
-        thumbs.innerHTML = '';
-        if (printResult.guide) {
-            // The assembly guide prints first and is unnumbered.
-            thumbs.appendChild(thumb(S.assemblyGuideLabel, svgToDataUrl(printResult.guide), S.assemblyGuideLabel));
-        }
-        pageImages.forEach((src, i) => {
-            const label = interpolate(S.pageLabel, {n: i + 1});
-            // A single sheet is the whole chart, so it has no page caption. Several share the full-chart
-            // blocks' palette, so each thumbnail matches its block's colour.
-            thumbs.appendChild(
-                multi
-                    ? thumb(label, src, label, `2px solid ${rgbCss(sheetColorRgb(i + 1, tiling.pageCount))}`)
-                    : thumb(null, src, label),
-            );
-        });
-        await awaitPreviewImagesDecodedAndPaint(thumbs);
-        if (signal.aborted) {
-            return;
-        }
-        if (IS_DEV) {
-            perfLog('runPreview JS through paint proxy', performance.now() - previewWallStart, '');
-            if (scheduleBaselineMs !== undefined) {
-                perfLog(
-                    'wall: schedulePreview → paint proxy',
-                    performance.now() - scheduleBaselineMs,
-                    `debounce target ${scheduledDelayMs}ms`,
-                );
-            }
-        }
-        statusEl.textContent = '';
     } catch (e) {
-        if ((e as Error).name === 'AbortError') {
-            return;
-        }
-        statusEl.textContent = e instanceof Error ? e.message : String(e);
-        clearPreview();
-    } finally {
-        if (!signal.aborted) {
-            panelPreview.setAttribute('aria-busy', 'false');
-        }
-    }
-}
-
-/** Print-shop preview: the one board, exactly the SVG the PDF is made from (page, bleed, marks and slug). */
-async function runShopPreview(signal: AbortSignal): Promise<void> {
-    const statusEl = byId('previewStatus') as HTMLParagraphElement;
-    const panelPreview = byId('panelPreview');
-    const thumbs = byId('thumbGrid');
-    byId('fullChartHint').classList.add('hidden');
-    byId('previewTruncated').classList.add('hidden');
-    const layout = shopLayoutNow();
-    if (!layout || !state.shopSizeId) {
-        statusEl.textContent = '';
-        clearPreview();
-        return;
-    }
-    // Snapshot the board before yielding, as the home preview does, so a control change cannot mix two.
-    const board = {squaresX: state.squaresX, squaresY: state.squaresY, squareMm: state.squareMm};
-    const size = {id: state.shopSizeId, unit: state.shopUnit};
-    const options = shopOptions();
-    const alt = shopSummaryText(layout);
-    panelPreview.setAttribute('aria-busy', 'true');
-    statusEl.textContent = '';
-    setThumbGridPlaceholder(S.loadingPreviews);
-    await yieldToMain();
-    try {
-        const {renderShopPrintSvg} = await import('../print/shopSheet.js');
-        const sheet = await renderShopPrintSvg({...board, layout, size, options});
-        if (signal.aborted) {
-            return;
-        }
-        const sheetImage = svgToDataUrl(sheet.svg);
-        // The scale scene shows the board as trimmed: the page cropped to its trim box.
-        const ppm = PIXELS_PER_MM;
-        const t = sheet.trimBoxMm;
-        const trimmed =
-            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${t.x * ppm} ${t.y * ppm} ${t.w * ppm} ${t.h * ppm}">` +
-            `<image href="${sheetImage}" width="${sheet.mediaMm.w * ppm}" height="${sheet.mediaMm.h * ppm}"/></svg>`;
-        scaleScene?.update({svg: trimmed, widthMm: t.w, heightMm: t.h, isSheet: true});
-        thumbs.innerHTML = '';
-        thumbs.appendChild(thumb(null, sheetImage, alt));
-        await awaitPreviewImagesDecodedAndPaint(thumbs);
-    } catch (e) {
+        // A newer preview owns the panel once this one is aborted.
         if (!signal.aborted) {
             statusEl.textContent = e instanceof Error ? e.message : String(e);
             clearPreview();
+        }
+    } finally {
+        if (!signal.aborted) {
+            panelPreview.setAttribute('aria-busy', 'false');
         }
     }
 }

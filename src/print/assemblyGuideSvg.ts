@@ -260,7 +260,7 @@ export function svgAssemblyGuideSheet(o: {
         const {left, top, right, bottom} = sheetSafeRectPx(wMm, hMm, ppm, turned ? turnedMargins : m);
         const innerW = right - left;
         const text = wrapGuideBody(body, bodyFontPx, bodyLineLead, Math.min(innerW, Math.round(GUIDE_TEXT_MAX_W_MM * ppm)));
-        const banner = originBannerSvg(o.banner, wMm, hMm, 'guide', {leftPx: left, rightPx: right, topPx: top});
+        const banner = originBannerSvg(o.banner, {left, top, right}, 'guide');
         const titleTop = banner.bottom;
         const boardTop = titleTop + titleFontPx + gapPx + markerRoomPx;
         const areaW = innerW - markerRoomPx;

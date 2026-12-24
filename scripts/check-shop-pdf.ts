@@ -15,10 +15,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
 import {createServer} from 'vite';
-import {parseCharucoQrSearchParams, type ShopPrintOptions, type ShopSizeChoice} from '../src/print/charucoDocUrl.js';
+import {parseCharucoQrSearchParams} from '../src/print/charucoDocUrl.js';
 import {maxShopSquareMm} from '../src/print/shopLayout.js';
 import {SHOP_CMYK_BY_RGB} from '../src/print/shopSheet.js';
-import {bleedMmForUnit, SHOP_CROP_MARK_LENGTH_MM} from '../src/print/shopSizes.js';
+import {bleedMmForUnit, SHOP_CROP_MARK_LENGTH_MM, type ShopPrintOptions, type ShopSizeChoice} from '../src/print/shopSizes.js';
 import {paintedPaths, pdfBox, pdfStreams, PT, type Segment} from './pdfContent.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

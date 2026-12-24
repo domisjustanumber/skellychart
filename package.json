@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "generate:aruco-dict": "tsx scripts/run-export-aruco-dict.ts",
+    "generate:aruco-dict": "uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/export_dict4x4_250_ts.py && npm run verify:opencv-raster",
     "verify:opencv-dict": "uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/export_dict4x4_250_ts.py --check",
     "verify:opencv-raster": "uv run --no-project --with-requirements scripts/requirements-opencv.txt python scripts/verify_charuco_raster.py",
     "verify:opencv": "npm run verify:opencv-dict && npm run verify:opencv-raster",
@@ -22,7 +22,7 @@
     "check:shop-pdf": "tsx scripts/check-shop-pdf.ts",
     "check:ui": "tsx scripts/check-ui.ts",
     "prebuild": "npm run check:version",
-    "build": "npm run check:presets && npm run check:banner && npm run check:links && npm run check:glyphs && npm run check:shop && npm run check:golden && tsc -b && vite build",
+    "build": "npm run check:presets && npm run check:banner && npm run check:links && npm run check:glyphs && npm run check:shop && npm run check:golden && tsc -b . scripts && vite build",
     "postbuild": "npm run check:dist",
     "check:all": "npm run build && npm run check:home-pdf && npm run check:shop-pdf && npm run check:ui",
     "preview": "vite preview"

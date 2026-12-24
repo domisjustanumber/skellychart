@@ -2,7 +2,6 @@
  * The print-shop controls: board size, unit, bleed and crop marks, the page-size readout, the order note
  * for the shop and the one-line summary of the board.
  */
-import {shopStandardBleedMm, type ShopSizeId} from '../print/charucoDocUrl.js';
 import {
     bleedMmForUnit,
     formatShopBleed,
@@ -11,9 +10,13 @@ import {
     pageSizeMm,
     SHOP_TRIM_MAX_MM,
     shopBleedChoices,
+    type ShopPrintOptions,
     shopSizeById,
     shopSizeGroups,
+    type ShopSizeId,
     shopSizeOptionLabel,
+    shopStandardBleedMm,
+    type ShopUnit,
 } from '../print/shopSizes.js';
 import {maxShopSquareMm, shopQuietZoneMm} from '../print/shopLayout.js';
 import {applyAutoPreset, fitSquareToShopSize, IMPERIAL, shopLayoutNow, showSquare, state, storeShopOptions} from './appState.js';
@@ -33,6 +36,32 @@ let shopSizeHint: string | null = null;
 
 export function clearShopSizeHint(): void {
     shopSizeHint = null;
+}
+
+/** A bleed as its option's value: `std`, or its mm. */
+function bleedValue(bleed: ShopPrintOptions['bleed']): string {
+    return bleed === 'std' ? 'std' : String(bleed.mm);
+}
+
+function bleedLabel(bleed: ShopPrintOptions['bleed'], unit: ShopUnit): string {
+    if (bleed === 'std') {
+        return interpolate(S.shopBleedStd, {bleed: formatShopBleed(shopStandardBleedMm(unit))});
+    }
+    const otherUnit = unit === 'in' ? 'mm' : 'in';
+    switch (bleed.mm) {
+        case 0:
+            return S.shopBleedNone;
+        case 5:
+            return S.shopBleed5;
+        case 10:
+            return S.shopBleed10;
+        case 6.35:
+            return S.shopBleedQuarter;
+        case shopStandardBleedMm(otherUnit):
+            return interpolate(S.shopBleedOther, {bleed: formatShopBleed(bleed.mm), unit: otherUnit});
+        default:
+            return formatShopBleed(bleed.mm);
+    }
 }
 
 /** The print-shop size, unit, bleed and crop-mark controls, the page size and the order note; shop mode only. */
@@ -80,26 +109,15 @@ export function syncShopControls(): void {
 
     const bleedSel = byId('shopBleed') as HTMLSelectElement;
     const choices = shopBleedChoices(state.shopUnit);
-    const current = state.shopBleed === 'std' ? 'std' : String(state.shopBleed.mm);
-    const values = choices.map((c) => (c === 'std' ? 'std' : String(c.mm)));
-    const bleedKey = `${state.shopUnit}|${values.includes(current) ? '' : current}`;
+    const current = bleedValue(state.shopBleed);
+    if (!choices.some((c) => bleedValue(c) === current)) {
+        // A link may carry any bleed up to 25 mm; show it rather than silently change it.
+        choices.push(state.shopBleed);
+    }
+    const bleedKey = `${state.shopUnit}|${choices.map(bleedValue).join('|')}`;
     if (bleedSel.dataset.key !== bleedKey) {
         bleedSel.dataset.key = bleedKey;
-        bleedSel.innerHTML = '';
-        const otherUnit = state.shopUnit === 'in' ? 'mm' : 'in';
-        const labels = [
-            interpolate(S.shopBleedStd, {bleed: formatShopBleed(shopStandardBleedMm(state.shopUnit))}),
-            S.shopBleedNone,
-            S.shopBleed5,
-            S.shopBleed10,
-            S.shopBleedQuarter,
-            interpolate(S.shopBleedOther, {bleed: formatShopBleed(shopStandardBleedMm(otherUnit)), unit: otherUnit}),
-        ];
-        values.forEach((value, i) => bleedSel.add(new Option(labels[i], value)));
-        if (!values.includes(current)) {
-            // A link may carry any bleed up to 25 mm; show it rather than silently change it.
-            bleedSel.add(new Option(formatShopBleed(Number(current)), current));
-        }
+        bleedSel.replaceChildren(...choices.map((c) => new Option(bleedLabel(c, state.shopUnit), bleedValue(c))));
     }
     bleedSel.value = current;
 

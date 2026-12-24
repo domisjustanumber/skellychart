@@ -5,19 +5,14 @@
  * Shop sizes are never added to `PAPERS`: those are the home printer's papers, which tiling, the
  * presets and `npm run check:banner` sweep.
  */
-import {
-    SHOP_SIZE_LINK_CODES,
-    shopSizeNativeUnit,
-    shopStandardBleedMm,
-    type ShopPrintOptions,
-    type ShopSizeId,
-    type ShopUnit,
-} from './charucoDocUrl.js';
 
-export interface ShopSize {
-    id: ShopSizeId;
-    /** Link code (index in {@link SHOP_SIZE_LINK_CODES}). */
-    code: number;
+/** The print-shop mm | in toggle. */
+export type ShopUnit = 'mm' | 'in';
+
+interface ShopSizeSpec {
+    /** The size's code in the chart link's `t` field. */
+    linkCode: number;
+    id: string;
     /** Name as shops list it, e.g. `A1`, `24 × 36 in`, `450 × 600 mm`. */
     name: string;
     /** Extra name some shops use, e.g. `ARCH D`. */
@@ -25,35 +20,53 @@ export interface ShopSize {
     /** Short side × long side, mm. */
     wMm: number;
     hMm: number;
-    /** The unit the size is sold in; the dropdown groups by it. */
+    /** The unit the size is sold in: the dropdown groups by it, and the link names the toggle's unit only when it differs. */
     unit: ShopUnit;
 }
 
 const IN = 25.4;
 
-const SIZE_SPECS: Record<ShopSizeId, Omit<ShopSize, 'id' | 'code' | 'unit'>> = {
-    '12x18in': {name: '12 × 18 in', alias: 'ARCH B', wMm: 12 * IN, hMm: 18 * IN},
-    '16x20in': {name: '16 × 20 in', wMm: 16 * IN, hMm: 20 * IN},
-    '18x24in': {name: '18 × 24 in', alias: 'ARCH C', wMm: 18 * IN, hMm: 24 * IN},
-    '24x36in': {name: '24 × 36 in', alias: 'ARCH D', wMm: 24 * IN, hMm: 36 * IN},
-    '36x48in': {name: '36 × 48 in', alias: 'ARCH E', wMm: 36 * IN, hMm: 48 * IN},
-    a3: {name: 'A3', wMm: 297, hMm: 420},
-    a2: {name: 'A2', wMm: 420, hMm: 594},
-    '450x600mm': {name: '450 × 600 mm', wMm: 450, hMm: 600},
-    a1: {name: 'A1', wMm: 594, hMm: 841},
-    '600x900mm': {name: '600 × 900 mm', wMm: 600, hMm: 900},
-    b1: {name: 'B1', wMm: 707, hMm: 1000},
-    a0: {name: 'A0', wMm: 841, hMm: 1189},
-    '900x1200mm': {name: '900 × 1200 mm', wMm: 900, hMm: 1200},
-};
+/** Fixed forever: printed boards carry these link codes, so never renumber or reuse one; append new sizes. */
+const SIZES = [
+    {linkCode: 0, id: '18x24in', name: '18 × 24 in', alias: 'ARCH C', wMm: 18 * IN, hMm: 24 * IN, unit: 'in'},
+    {linkCode: 1, id: '24x36in', name: '24 × 36 in', alias: 'ARCH D', wMm: 24 * IN, hMm: 36 * IN, unit: 'in'},
+    {linkCode: 2, id: '36x48in', name: '36 × 48 in', alias: 'ARCH E', wMm: 36 * IN, hMm: 48 * IN, unit: 'in'},
+    {linkCode: 3, id: 'a2', name: 'A2', wMm: 420, hMm: 594, unit: 'mm'},
+    {linkCode: 4, id: 'a1', name: 'A1', wMm: 594, hMm: 841, unit: 'mm'},
+    {linkCode: 5, id: 'a0', name: 'A0', wMm: 841, hMm: 1189, unit: 'mm'},
+    {linkCode: 6, id: '12x18in', name: '12 × 18 in', alias: 'ARCH B', wMm: 12 * IN, hMm: 18 * IN, unit: 'in'},
+    {linkCode: 7, id: '16x20in', name: '16 × 20 in', wMm: 16 * IN, hMm: 20 * IN, unit: 'in'},
+    {linkCode: 8, id: 'a3', name: 'A3', wMm: 297, hMm: 420, unit: 'mm'},
+    {linkCode: 9, id: 'b1', name: 'B1', wMm: 707, hMm: 1000, unit: 'mm'},
+    {linkCode: 10, id: '450x600mm', name: '450 × 600 mm', wMm: 450, hMm: 600, unit: 'mm'},
+    {linkCode: 11, id: '600x900mm', name: '600 × 900 mm', wMm: 600, hMm: 900, unit: 'mm'},
+    {linkCode: 12, id: '900x1200mm', name: '900 × 1200 mm', wMm: 900, hMm: 1200, unit: 'mm'},
+] as const satisfies readonly ShopSizeSpec[];
 
-/** Every standard size, by link code. */
-export const SHOP_SIZES: readonly ShopSize[] = SHOP_SIZE_LINK_CODES.map((id, code) => ({
-    id,
-    code,
-    unit: shopSizeNativeUnit(id),
-    ...SIZE_SPECS[id],
-}));
+export type ShopSizeId = (typeof SIZES)[number]['id'];
+export type ShopSize = ShopSizeSpec & {id: ShopSizeId};
+
+/** Every standard size. */
+export const SHOP_SIZES: readonly ShopSize[] = SIZES;
+
+/** A print-shop trim: a standard size, with the mm | in toggle's unit so it round-trips in the link. */
+export interface ShopSizeChoice {
+    id: ShopSizeId;
+    unit: ShopUnit;
+}
+
+export interface ShopPrintOptions {
+    /** `'std'` follows the unit (3 mm or ⅛ in); otherwise a fixed bleed in mm (0 = exact trim). */
+    bleed: 'std' | {mm: number};
+    cropMarks: boolean;
+    /** `mono` (link letter `g`) is reserved for a deferred monochrome file: parsed, never offered, printed in colour. */
+    colour: 'colour' | 'mono';
+}
+
+/** Standard bleed for the toggle's unit: 3 mm, or ⅛ in. */
+export function shopStandardBleedMm(unit: ShopUnit): number {
+    return unit === 'in' ? IN / 8 : 3;
+}
 
 export function shopSizeById(id: ShopSizeId): ShopSize {
     return SHOP_SIZES.find((s) => s.id === id)!;

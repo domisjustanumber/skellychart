@@ -1,63 +1,22 @@
 import {APP_VERSION, DEV_APP_VERSION} from '../appVersion.js';
 import {APP_VERSION_SOURCE, parseChartVersion, type ChartVersion} from './chartVersion.js';
 import {paperById, PAPERS, type PaperId} from './papers.js';
+import {
+    SHOP_SIZES,
+    shopSizeById,
+    shopStandardBleedMm,
+    type ShopPrintOptions,
+    type ShopSizeChoice,
+    type ShopUnit,
+} from './shopSizes.js';
 
 /** "My printer" (tiled sheets, `p` field) or "Print shop" (one trimmed board, `t` field). */
 export type PrintMode = 'home' | 'shop';
-
-/** The print-shop mm | in toggle. */
-export type ShopUnit = 'mm' | 'in';
-
-/**
- * Standard print-shop sizes by their link code: the index is the code in the `t` field. Fixed forever
- * once v2 is published: printed boards carry these codes, so never renumber or reuse; append new sizes.
- */
-export const SHOP_SIZE_LINK_CODES = [
-    '18x24in',
-    '24x36in',
-    '36x48in',
-    'a2',
-    'a1',
-    'a0',
-    '12x18in',
-    '16x20in',
-    'a3',
-    'b1',
-    '450x600mm',
-    '600x900mm',
-    '900x1200mm',
-] as const;
-
-export type ShopSizeId = (typeof SHOP_SIZE_LINK_CODES)[number];
-
-/** The unit a standard size is sold in; the link names the toggle's unit only when it differs. */
-export function shopSizeNativeUnit(id: ShopSizeId): ShopUnit {
-    return id.endsWith('in') ? 'in' : 'mm';
-}
-
-/** A print-shop trim: a standard size, with the mm | in toggle's unit so it round-trips in the link. */
-export interface ShopSizeChoice {
-    id: ShopSizeId;
-    unit: ShopUnit;
-}
-
-export interface ShopPrintOptions {
-    /** `'std'` follows the unit (3 mm or ⅛ in); otherwise a fixed bleed in mm (0 = exact trim). */
-    bleed: 'std' | {mm: number};
-    cropMarks: boolean;
-    /** `mono` (link letter `g`) is reserved for a deferred monochrome file: parsed, never offered, printed in colour. */
-    colour: 'colour' | 'mono';
-}
 
 export const SHOP_DEFAULT_OPTIONS: Readonly<ShopPrintOptions> = {bleed: 'std', cropMarks: false, colour: 'colour'};
 
 /** Largest bleed a link may carry (mm). */
 export const SHOP_BLEED_MAX_MM = 25;
-
-/** Standard bleed for the toggle's unit: 3 mm, or ⅛ in. */
-export function shopStandardBleedMm(unit: ShopUnit): number {
-    return unit === 'in' ? 25.4 / 8 : 3;
-}
 
 /**
  * A shop board's link target, or a home paper id (`null` writes no paper, as 1.x links did). A home
@@ -124,11 +83,11 @@ function shortNumber(n: number): string {
 
 function parseShopSize(raw: string): ShopSizeChoice | null {
     const m = SHOP_SIZE_RE.exec(raw);
-    const id = m ? SHOP_SIZE_LINK_CODES[Number(m[1])] : undefined;
-    if (id === undefined) {
+    const size = m ? SHOP_SIZES.find((s) => s.linkCode === Number(m[1])) : undefined;
+    if (!size) {
         return null;
     }
-    return {id, unit: m![2] === undefined ? shopSizeNativeUnit(id) : unitFromLetter(m![2])};
+    return {id: size.id, unit: m![2] === undefined ? size.unit : unitFromLetter(m![2])};
 }
 
 function parseShopOptions(raw: string): ShopPrintOptions | null {
@@ -179,8 +138,8 @@ function parseShopTail(tail: string | undefined): ShopLinkValues {
 }
 
 function shopSizeLinkValue(size: ShopSizeChoice): string {
-    const code = SHOP_SIZE_LINK_CODES.indexOf(size.id);
-    return `${code}${size.unit === shopSizeNativeUnit(size.id) ? '' : unitLetter(size.unit)}`;
+    const {linkCode, unit} = shopSizeById(size.id);
+    return `${linkCode}${size.unit === unit ? '' : unitLetter(size.unit)}`;
 }
 
 function shopOptionsLinkValue(options: ShopPrintOptions, unit: ShopUnit): string {

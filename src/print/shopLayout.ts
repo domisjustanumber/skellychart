@@ -5,7 +5,6 @@
  * the trim only, so bleed and marks never change what fits.
  */
 import {APP_VERSION_DISPLAY} from '../appVersion.js';
-import type {ShopSizeId, ShopUnit} from './charucoDocUrl.js';
 import {
     boardGridAxisMax,
     BOARD_GRID_MAX,
@@ -23,7 +22,7 @@ import {
 } from './constants.js';
 import {helveticaTextWidthPx} from './helveticaMetrics.js';
 import {compactBannerHeightMm, compactBannerMinWidthPx} from './originBannerLayout.js';
-import {SHOP_SQUARE_MM_MAX, shopSizeById, shopSizeGroups} from './shopSizes.js';
+import {SHOP_SQUARE_MM_MAX, shopSizeById, shopSizeGroups, type ShopSizeId, type ShopUnit} from './shopSizes.js';
 
 /** White quiet zone inside the trim on every side (mm): a quarter square, at least 10 mm, at most 25 mm. */
 export function shopQuietZoneMm(squareMm: number): number {
@@ -37,15 +36,14 @@ export function shopBannerSizeMm(
     squaresX: number,
     squaresY: number,
     squareMm: number,
-    version: string = APP_VERSION_DISPLAY,
 ): {heightMm: number; minWidthMm: number} {
     // The banner depends on the numbers only through their printed widths, so few keys ever occur.
-    const key = [version, squaresX, squaresY, squareMm].map((v) => helveticaTextWidthPx(String(v), 1000)).join('|') + version;
+    const key = [squaresX, squaresY, squareMm].map((v) => helveticaTextWidthPx(String(v), 1000)).join('|');
     const hit = bannerCache.get(key);
     if (hit) {
         return hit;
     }
-    const params = {version, squareLengthMm: squareMm, squaresX, squaresY};
+    const params = {version: APP_VERSION_DISPLAY, squareLengthMm: squareMm, squaresX, squaresY};
     const size = {
         heightMm: compactBannerHeightMm(params),
         minWidthMm: compactBannerMinWidthPx(params) / PIXELS_PER_MM,
@@ -114,10 +112,9 @@ export function shopSheetLayout(
     squaresY: number,
     squareMm: number,
     sizeId: ShopSizeId,
-    version: string = APP_VERSION_DISPLAY,
 ): ShopLayout | null {
     const size = shopSizeById(sizeId);
-    const banner = shopBannerSizeMm(squaresX, squaresY, squareMm, version);
+    const banner = shopBannerSizeMm(squaresX, squaresY, squareMm);
     const candidates = [false, true].flatMap((landscape) => {
         const [w, h] = landscape ? [size.hMm, size.wMm] : [size.wMm, size.hMm];
         const layout = layoutOnTrim(squaresX, squaresY, squareMm, w, h, banner);
@@ -143,16 +140,15 @@ export function maxShopSquareMm(
     squaresX: number,
     squaresY: number,
     sizeId: ShopSizeId,
-    version: string = APP_VERSION_DISPLAY,
 ): number | null {
-    const key = `${sizeId}:${squaresX}x${squaresY}:${version}`;
+    const key = `${sizeId}:${squaresX}x${squaresY}`;
     const hit = squareCache.get(key);
     if (hit !== undefined) {
         return hit;
     }
     let max: number | null = null;
     for (let s = SHOP_SQUARE_MM_MAX; s >= CHARUCO_SQUARE_MM_MIN; s--) {
-        if (shopSheetLayout(squaresX, squaresY, s, sizeId, version)) {
+        if (shopSheetLayout(squaresX, squaresY, s, sizeId)) {
             max = s;
             break;
         }
@@ -174,9 +170,8 @@ export function snapShopSquareMm(
     squaresY: number,
     sizeId: ShopSizeId,
     minSquareMm: number = CHARUCO_SQUARE_MM_MIN,
-    version: string = APP_VERSION_DISPLAY,
 ): number | null {
-    const max = maxShopSquareMm(squaresX, squaresY, sizeId, version);
+    const max = maxShopSquareMm(squaresX, squaresY, sizeId);
     const min = Math.max(CHARUCO_SQUARE_MM_MIN, Math.ceil(minSquareMm));
     return max === null || max < min ? null : Math.min(max, Math.max(min, Math.round(raw)));
 }
@@ -190,11 +185,10 @@ export function maxShopGridForSquare(
     otherAxisCount: number,
     squareMm: number,
     sizeId: ShopSizeId,
-    version: string = APP_VERSION_DISPLAY,
 ): number | null {
     for (let n = Math.min(BOARD_GRID_MAX, boardGridAxisMax(otherAxisCount)); n >= BOARD_GRID_MIN; n--) {
         const [x, y] = axis === 'squaresX' ? [n, otherAxisCount] : [otherAxisCount, n];
-        if (shopSheetLayout(x, y, squareMm, sizeId, version)) {
+        if (shopSheetLayout(x, y, squareMm, sizeId)) {
             return n;
         }
     }
@@ -210,11 +204,10 @@ export function smallestFittingShopSize(
     squaresY: number,
     squareMm: number,
     unit: ShopUnit,
-    version: string = APP_VERSION_DISPLAY,
 ): ShopSizeId | null {
     for (const group of shopSizeGroups(unit)) {
         for (const size of group.sizes) {
-            if (shopSheetLayout(squaresX, squaresY, squareMm, size.id, version)) {
+            if (shopSheetLayout(squaresX, squaresY, squareMm, size.id)) {
                 return size.id;
             }
         }
@@ -233,15 +226,14 @@ export const SHOP_MARKER_ROOM_MM = {left: ORIGIN_CORNER_MARKER_SIDE_ROOM_MM, top
 export function resolveShopDistancePlan(
     tier: WorkingDistanceTierId,
     unit: ShopUnit,
-    version: string = APP_VERSION_DISPLAY,
 ): {squaresX: number; squaresY: number; squareMm: number; sizeId: ShopSizeId} | null {
     const {squaresX, squaresY} = workingDistance(tier);
     if (tier !== 'far') {
         const squareMm = workingDistanceBandTopMm(tier);
-        const sizeId = smallestFittingShopSize(squaresX, squaresY, squareMm, unit, version);
+        const sizeId = smallestFittingShopSize(squaresX, squaresY, squareMm, unit);
         return sizeId ? {squaresX, squaresY, squareMm, sizeId} : null;
     }
-    const sizeId = smallestFittingShopSize(squaresX, squaresY, workingDistanceMinSquareMm('far'), unit, version);
-    const squareMm = sizeId ? maxShopSquareMm(squaresX, squaresY, sizeId, version) : null;
+    const sizeId = smallestFittingShopSize(squaresX, squaresY, workingDistanceMinSquareMm('far'), unit);
+    const squareMm = sizeId ? maxShopSquareMm(squaresX, squaresY, sizeId) : null;
     return sizeId && squareMm ? {squaresX, squaresY, squareMm, sizeId} : null;
 }

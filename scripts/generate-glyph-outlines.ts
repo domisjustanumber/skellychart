@@ -12,6 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+// @ts-expect-error: the package has no types
 import opentype from 'opentype.js';
 import {helveticaTextWidthPx} from '../src/print/helveticaMetrics.js';
 

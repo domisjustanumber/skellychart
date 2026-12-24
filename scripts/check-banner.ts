@@ -27,11 +27,11 @@ import {HELVETICA_CAP_HEIGHT_EM, helveticaTextWidthPx} from '../src/print/helvet
 import {
     compactBannerHeightMm,
     compactBannerMinWidthPx,
+    layoutCompactBanner,
     layoutOriginBanner,
     originBannerReserveMm,
-    originBannerStripPx,
 } from '../src/print/originBannerLayout.js';
-import {sheetSafeMarginsMm} from '../src/print/sheetGeometry.js';
+import {sheetSafeMarginsMm, sheetSafeRectPx} from '../src/print/sheetGeometry.js';
 import {SHOP_SQUARE_MM_MAX} from '../src/print/shopSizes.js';
 
 /** Helvetica descender (em), for the header's ink. */
@@ -64,6 +64,7 @@ for (const paper of PAPERS) {
     ] as const) {
         const sheet = `${paper.id} ${orientation}`;
         const m = sheetSafeMarginsMm(widthMm, heightMm);
+        const safe = sheetSafeRectPx(widthMm, heightMm, PIXELS_PER_MM);
         if (headerBaselineMm - HELVETICA_CAP_HEIGHT_EM * headerFontMm < m.top) {
             failures.push(`${sheet}: the header's caps reach above the ${m.top} mm safe top margin`);
         }
@@ -79,17 +80,10 @@ for (const paper of PAPERS) {
                         const inputs = `v${version}, ${squareLengthMm} mm, ${squaresX}×${squaresY}`;
                         for (const instructions of ['chart', 'guide'] as const) {
                             try {
-                                const layout = layoutOriginBanner({
-                                    instructions,
-                                    paperWMm: widthMm,
-                                    paperHMm: heightMm,
-                                    version,
-                                    squareLengthMm,
-                                    squaresX,
-                                    squaresY,
-                                });
+                                const chart = {version, squareLengthMm, squaresX, squaresY};
+                                const {top, bottom} = layoutOriginBanner(chart, safe, instructions);
                                 if (instructions === 'chart') {
-                                    const px = originBannerStripPx(layout);
+                                    const px = bottom - top;
                                     heights.set(px, [...(heights.get(px) ?? []), inputs]);
                                 }
                             } catch (e) {
@@ -144,12 +138,12 @@ if (widestBannerPx / PIXELS_PER_MM > 110) {
     const minPx = compactBannerMinWidthPx(params);
     const at = (w: number) => {
         try {
-            return layoutOriginBanner({...params, paperWMm: 0, paperHMm: 0, variant: 'compact', box: {leftPx: 100, rightPx: 100 + w, topPx: 50}});
+            return layoutCompactBanner(params, {left: 100, top: 50, right: 100 + w});
         } catch {
             return null;
         }
     };
-    if (!at(minPx) || at(minPx - 1) || at(minPx)!.instLines.length !== 0) {
+    if (!at(minPx) || at(minPx - 1) || at(minPx)!.instructionLines.length !== 0) {
         failures.push(`compact banner minimum width ${minPx} px is not the narrowest box it fits`);
     }
 }

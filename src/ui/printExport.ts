@@ -8,12 +8,12 @@ import {printOrder, renderCharucoPrintSvg, type PrintedChart} from '../print/svg
 import {paperById} from '../print/papers.js';
 import {parseChartVersion} from '../print/chartVersion.js';
 import {MM_PER_INCH, svgRootOuterSizeAttrs} from '../print/svgUtils.js';
-import type {ShopSizeId} from '../print/charucoDocUrl.js';
 import {bleedMmForUnit} from '../print/shopSizes.js';
+import type {ShopBoard} from '../print/shopSheet.js';
 import {resolveQrLinkSourceUrl} from '../print/qrLinkTarget.js';
 import {buildPdfBlobFromSvgPages} from './pdfExport.js';
 import {yieldToMain, yieldToMainUnlessAborted} from './yieldToMain.js';
-import {hasPrintableLayout, shopLayoutNow, shopOptions, snapshotChart, state} from './appState.js';
+import {hasPrintableLayout, snapshotChart, snapshotShopBoard, state} from './appState.js';
 import {byId, showErr} from './dom.js';
 import {interpolate, S} from './strings.js';
 
@@ -77,15 +77,15 @@ function bleedFileToken(bleedMm: number): string {
         : `bleed${+bleedMm.toFixed(3)}mm`;
 }
 
-/** PDF file name (no extension) of the print-shop board as the controls set it. */
-function shopExportBasename(shopSizeId: ShopSizeId): string {
+/** PDF file name (no extension) of a print-shop board. */
+function shopExportBasename({squaresX, squaresY, squareMm, size, options}: ShopBoard): string {
     const parts = [
         'skellychart-printshop',
-        shopSizeId,
-        `${state.squaresX}x${state.squaresY}`,
-        `${state.squareMm}mm`,
-        bleedFileToken(bleedMmForUnit(state.shopBleed, state.shopUnit)),
-        ...(state.shopCropMarks ? ['crop'] : []),
+        size.id,
+        `${squaresX}x${squaresY}`,
+        `${squareMm}mm`,
+        bleedFileToken(bleedMmForUnit(options.bleed, size.unit)),
+        ...(options.cropMarks ? ['crop'] : []),
     ];
     return parts.join('-').replace(/[^\w.-]+/g, '_');
 }
@@ -156,22 +156,15 @@ async function runPdfExport(
 }
 
 async function saveShopPdf(): Promise<void> {
-    const layout = shopLayoutNow();
-    if (!layout || !state.shopSizeId) {
-        return;
-    }
-    if (!shopExportAllowed()) {
-        return;
-    }
     // Snapshot the board so control changes during the export cannot mismatch the file and its name.
-    const board = {squaresX: state.squaresX, squaresY: state.squaresY, squareMm: state.squareMm};
-    const size = {id: state.shopSizeId, unit: state.shopUnit};
-    const options = shopOptions();
-    const prefix = shopExportBasename(state.shopSizeId);
+    const board = snapshotShopBoard();
+    if (!board || !shopExportAllowed()) {
+        return;
+    }
     await runPdfExport(async (signal) => {
         await yieldToMain();
         const {renderShopPrintSvg, SHOP_CMYK_BY_RGB, shopPdfProperties} = await import('../print/shopSheet.js');
-        const sheet = await renderShopPrintSvg({...board, layout, size, options});
+        const sheet = renderShopPrintSvg(board);
         const blob = await buildPdfBlobFromSvgPages(
             [{svg: sheet.svg, widthMm: sheet.mediaMm.w, heightMm: sheet.mediaMm.h}],
             undefined,
@@ -180,12 +173,12 @@ async function saveShopPdf(): Promise<void> {
                     trimBoxMm: sheet.trimBoxMm,
                     bleedBoxMm: sheet.bleedBoxMm,
                     cmykByRgb: SHOP_CMYK_BY_RGB,
-                    ...shopPdfProperties({...board, layout, size, chartUrl: sheet.chartUrl}),
+                    ...shopPdfProperties(board, sheet.chartUrl),
                 },
                 signal,
             },
         );
-        downloadBlob(blob, `${prefix}.pdf`);
+        downloadBlob(blob, `${shopExportBasename(board)}.pdf`);
     });
 }
 

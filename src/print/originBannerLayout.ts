@@ -1,8 +1,8 @@
 /**
- * Origin-sheet banner geometry (logo, instructions, chart info, QR), shared by the sheet renderer and
- * tiling, which reserves a single-sheet chart's banner strip from this same layout
- * ({@link originBannerReserveMm}). The compact variant (print-shop boards: logo, chart info and QR, no
- * instructions) is laid out in a given box and sized with {@link compactBannerHeightMm}.
+ * Banner geometry, shared by the sheet renderer and tiling, which reserves a single-sheet chart's banner
+ * strip from this same layout ({@link originBannerReserveMm}). Every banner has the logo, the chart info and
+ * the QR ({@link layoutBannerFrame}); home sheets add instructions between the logo and the chart info
+ * ({@link layoutOriginBanner}), print-shop boards do not ({@link layoutCompactBanner}).
  *
  * Text is measured with fixed Helvetica metrics rather than a browser canvas, so the banner wraps
  * identically on every device and in both Print and Save as PDF, and the reserved strip is exactly the
@@ -26,7 +26,7 @@ import {
     SKELLY_TOP_HEIGHT_MM,
 } from './constants.js';
 import {HELVETICA_CAP_HEIGHT_EM, helveticaTextWidthPx} from './helveticaMetrics.js';
-import {sheetSafeRectPx} from './sheetGeometry.js';
+import {type SafeRectPx, sheetSafeRectPx} from './sheetGeometry.js';
 import {interpolate, pdfLabels} from './labels.js';
 import {SKELLY_LOGO_NATURAL_W_OVER_H} from './skellyLogo.js';
 
@@ -52,52 +52,39 @@ export const BANNER_LOGO_PX = {
     heightPx: bannerLogoHeightPx,
 };
 
-export interface OriginBannerLayoutParams {
-    /** `full` (default): home sheets, inside the sheet's safe margins. `compact`: print-shop boards, in {@link box}. */
-    variant?: 'full' | 'compact';
-    /**
-     * The banner's box in px, in place of the sheet's safe margins: needed by compact (the shop content
-     * block); a full banner takes one on an assembly guide drawn turned on its sheet.
-     */
-    box?: {leftPx: number; rightPx: number; topPx: number};
-    /**
-     * Full only, and needed there: whose measuring line the instructions carry, `chart` on a single-sheet
-     * chart or `guide` on a multi-sheet chart's assembly guide.
-     */
-    instructions?: 'chart' | 'guide';
-    /**
-     * Cap height (em) of the face the banner is drawn in, for centring the write-in label on its box:
-     * `HELVETICA_CAP_HEIGHT_EM` (default); outlined shop text passes `GLYPH_CAP_HEIGHT_EM`.
-     */
-    capHeightEm?: number;
-    /** Sheet size (mm) as printed, after any landscape swap; the full banner fills its safe margins. */
-    paperWMm: number;
-    paperHMm: number;
+const BELOW_GAP_PX = Math.round(MM_ORIGIN_BANNER_BELOW_GAP_MM * PIXELS_PER_MM);
+
+/** The chart a banner describes. */
+export interface BannerChart {
     /** Version as printed in the chart-info title (`APP_VERSION_DISPLAY`). */
     version: string;
     squareLengthMm: number;
     squaresX: number;
     squaresY: number;
+    /**
+     * Cap height (em) of the face the banner is drawn in, for centring the write-in label on its box:
+     * `HELVETICA_CAP_HEIGHT_EM` (default); outlined shop text passes `GLYPH_CAP_HEIGHT_EM`.
+     */
+    capHeightEm?: number;
 }
 
-export interface OriginBannerLayout {
-    titleFontPx: number;
-    bodyFontPx: number;
-    bodyLineLead: number;
-    /** Gap between a column title and its first body line. */
-    vGap: number;
-    /** Safe top margin (px) the banner starts at; {@link originBannerStripPx} measures from here. */
-    marginTopPx: number;
-    bannerLeft: number;
-    /** Top edge of the logo and QR columns (the inner sheet margin). */
-    bannerTitleTop: number;
+/** Where a banner goes (px): its top and sides. A home sheet's safe area is one. */
+export type BannerBoxPx = Pick<SafeRectPx, 'left' | 'top' | 'right'>;
+
+/** Whose measuring line the instructions carry: a single-sheet chart's, or a multi-sheet chart's assembly guide's. */
+export type BannerInstructions = 'chart' | 'guide';
+
+export interface BannerLayout {
+    left: number;
+    /** Top edge of the logo and the QR. */
+    top: number;
     /** `hanging` baseline of the column titles. */
-    bannerTextTop: number;
-    /** Logo box at `bannerLeft`, `bannerTitleTop`. */
-    logoWidthPx: number;
-    logoHeightPx: number;
+    titleY: number;
+    /** `hanging` baseline of the first body line under a column title. */
+    bodyY: number;
+    /** Left edge of what stands beside the logo: the instructions, or the chart info at its widest. */
+    besideLogoX: number;
     qrX: number;
-    qrSizePx: number;
     /** Right edge the chart-info block is anchored to. */
     boardInfoRight: number;
     boardTitle: string;
@@ -107,13 +94,9 @@ export interface OriginBannerLayout {
     writeInBox: {x: number; y: number; w: number; h: number};
     /** Left edge of the widest chart-info line. */
     infoLeft: number;
-    /** Bottom of the chart-info column. */
-    infoBottom: number;
-    instrLeft: number;
-    /** `hanging` baseline of the first instruction body line. */
-    instBodyY: number;
-    instLines: string[];
-    /** Bottom of the banner including the gap below it (px from the sheet top). */
+    /** Instruction body lines; none on a compact banner. */
+    instructionLines: string[];
+    /** Bottom of the banner including the gap below it. */
     bottom: number;
 }
 
@@ -143,58 +126,37 @@ export function wrapHelvetica(text: string, fontPx: number, bold: boolean, maxW:
     return lines;
 }
 
+const chartLabel = ({squareLengthMm, squaresX, squaresY, version}: BannerChart): string =>
+    `${squareLengthMm} mm, ${squaresX}×${squaresY}, v${version}`;
+
 /**
- * Lay out the origin banner. Throws when the instruction and chart-info columns do not fit side by side,
- * or (compact) when a chart-info line would wrap in its box.
+ * What every banner has: the logo, the chart info and the QR, with at least `instructionsPx` left free between
+ * the logo and the chart info (which wraps to leave it).
  */
-export function layoutOriginBanner(params: OriginBannerLayoutParams): OriginBannerLayout {
-    const {paperWMm, paperHMm, version, squareLengthMm, squaresX, squaresY} = params;
+function layoutBannerFrame(chart: BannerChart, box: BannerBoxPx, instructionsPx: number): BannerLayout {
+    const {version, squareLengthMm, squaresX, squaresY} = chart;
     const ppm = PIXELS_PER_MM;
-    const compact = params.variant === 'compact';
-    if (compact && !params.box) {
-        throw new Error('A compact banner needs a box.');
-    }
-    if (!compact && !params.instructions) {
-        throw new Error('A full banner needs its instructions.');
-    }
-    const safe = params.box ? null : sheetSafeRectPx(paperWMm, paperHMm, ppm);
-    const marginTopPx = safe ? safe.top : params.box!.topPx;
     const {titleFontPx, bodyFontPx, bodyLineLead, vGap} = BANNER_TYPE_PX;
-    const bannerLeft = safe ? safe.left : params.box!.leftPx;
-    const bannerRightInner = safe ? safe.right : params.box!.rightPx;
-    const bannerTitleTop = marginTopPx;
-    const bannerTextTop = bannerTitleTop + Math.round(ORIGIN_BANNER_TEXT_BASELINE_OFFSET_MM * ppm);
-    const {widthPx: logoWidthPx, heightPx: logoHeightPx} = BANNER_LOGO_PX;
-    const qrSizePx = BANNER_QR_PX;
-    const qrX = bannerRightInner - qrSizePx;
-    const gapInstBoard = Math.round(ORIGIN_GAP_BOARD_INFO_TO_INSTRUCTIONS_MM * ppm);
-    const instrLeft = bannerLeft + logoWidthPx + Math.round(ORIGIN_GAP_SKELLY_TO_INSTRUCTIONS_MM * ppm);
-    // The compact banner has no instructions column, so chart info may run up to the logo.
-    const minInstColPx = compact ? 0 : Math.max(1, Math.round(12 * ppm));
-    const chart = `${squareLengthMm} mm, ${squaresX}×${squaresY}, v${version}`;
+    const {left, top} = box;
+    const titleY = top + Math.round(ORIGIN_BANNER_TEXT_BASELINE_OFFSET_MM * ppm);
+    const bodyY = titleY + titleFontPx + vGap;
+    const qrX = box.right - BANNER_QR_PX;
+    const besideLogoX = left + BANNER_LOGO_PX.widthPx + Math.round(ORIGIN_GAP_SKELLY_TO_INSTRUCTIONS_MM * ppm);
 
     // The chart-info block is right-anchored at `boardInfoRight`, so it grows left into the
     // instructions column instead of toward the QR code.
     const boardInfoRight = qrX - Math.round(ORIGIN_GAP_QR_TO_BOARD_INFO_MM * ppm);
-    const boardColMaxW = compact
-        ? boardInfoRight - instrLeft
-        : Math.max(1, boardInfoRight - instrLeft - gapInstBoard - minInstColPx);
+    const infoMaxW = Math.max(1, boardInfoRight - besideLogoX - instructionsPx);
     const info = pdfLabels.originChartInfo;
     const vars = {version, mm: squareLengthMm, squaresX, squaresY};
     const boardTitle = interpolate(info.title, vars);
-    const boardInfoLines: OriginBannerLayout['boardInfoLines'] = [];
+    const boardInfoLines: BannerLayout['boardInfoLines'] = [];
     let infoLeft = boardInfoRight - helveticaTextWidthPx(boardTitle, titleFontPx, true);
-    let y = bannerTextTop + titleFontPx + vGap;
-    for (const para of info.lines) {
-        const lines = wrapHelvetica(interpolate(para, vars), bodyFontPx, false, boardColMaxW);
-        if (compact && lines.length > 1) {
-            throw new Error(`The compact banner's chart info wraps in its box (${chart}).`);
-        }
-        for (const line of lines) {
-            boardInfoLines.push({text: line, right: boardInfoRight, y});
-            infoLeft = Math.min(infoLeft, boardInfoRight - helveticaTextWidthPx(line, bodyFontPx));
-            y += bodyLineLead;
-        }
+    let y = bodyY;
+    for (const line of info.lines.flatMap((para) => wrapHelvetica(interpolate(para, vars), bodyFontPx, false, infoMaxW))) {
+        boardInfoLines.push({text: line, right: boardInfoRight, y});
+        infoLeft = Math.min(infoLeft, boardInfoRight - helveticaTextWidthPx(line, bodyFontPx));
+        y += bodyLineLead;
     }
     // "label [box] unit" on one line, the text centred on the box: right to left from the anchor.
     const {before, after} = info.writeIn;
@@ -203,7 +165,7 @@ export function layoutOriginBanner(params: OriginBannerLayoutParams): OriginBann
     const h = Math.round(ORIGIN_WRITE_IN_BOX_H_MM * ppm);
     const boxTop = y + gap;
     // The `hanging` baseline sits at the cap top.
-    const textY = boxTop + Math.round((h - (params.capHeightEm ?? HELVETICA_CAP_HEIGHT_EM) * bodyFontPx) / 2);
+    const textY = boxTop + Math.round((h - (chart.capHeightEm ?? HELVETICA_CAP_HEIGHT_EM) * bodyFontPx) / 2);
     let right = boardInfoRight;
     boardInfoLines.push({text: after, right, y: textY});
     right -= helveticaTextWidthPx(after, bodyFontPx) + gap;
@@ -214,63 +176,52 @@ export function layoutOriginBanner(params: OriginBannerLayoutParams): OriginBann
     infoLeft = Math.min(infoLeft, right);
     const infoBottom = boxTop + h + gap + (bodyLineLead - bodyFontPx);
 
-    const instBodyY = bannerTextTop + titleFontPx + vGap;
-    let instLines: string[] = [];
-    if (compact) {
-        if (infoLeft < instrLeft) {
-            throw new Error(`The compact banner's chart info runs into the logo (${chart}).`);
-        }
-    } else {
-        const instructionAllowRight = infoLeft - gapInstBoard;
-        if (instructionAllowRight - instrLeft < minInstColPx) {
-            throw new Error(
-                `Origin banner columns do not fit side by side on a ${paperWMm}×${paperHMm} mm sheet (${chart}); shorten the chart-info text or reduce the gaps.`,
-            );
-        }
-        const measure = params.instructions === 'guide' ? pdfLabels.originMeasureGuide : pdfLabels.originMeasureChart;
-        instLines = wrapHelvetica(
-            interpolate(pdfLabels.originInstructionsBody, {measure}),
-            bodyFontPx,
-            false,
-            instructionAllowRight - instrLeft,
-        );
-    }
-    const instBottom = instBodyY + instLines.length * bodyLineLead;
-
-    const qrBottom = bannerTitleTop + qrSizePx;
-    const logoBottom = bannerTitleTop + logoHeightPx;
-    const bottom =
-        Math.max(infoBottom, instBottom, qrBottom, logoBottom) + Math.round(MM_ORIGIN_BANNER_BELOW_GAP_MM * ppm);
-
     return {
-        titleFontPx,
-        bodyFontPx,
-        bodyLineLead,
-        vGap,
-        marginTopPx,
-        bannerLeft,
-        bannerTitleTop,
-        bannerTextTop,
-        logoWidthPx,
-        logoHeightPx,
+        left,
+        top,
+        titleY,
+        bodyY,
+        besideLogoX,
         qrX,
-        qrSizePx,
         boardInfoRight,
         boardTitle,
         boardInfoLines,
         writeInBox,
         infoLeft,
-        infoBottom,
-        instrLeft,
-        instBodyY,
-        instLines,
-        bottom,
+        instructionLines: [],
+        bottom: Math.max(infoBottom, top + BANNER_QR_PX, top + BANNER_LOGO_PX.heightPx) + BELOW_GAP_PX,
     };
 }
 
-/** Banner strip (px) from the safe top margin through the gap below the banner. */
-export function originBannerStripPx(layout: OriginBannerLayout): number {
-    return layout.bottom - layout.marginTopPx;
+/** A home sheet's banner. Throws when the instructions and the chart info do not fit side by side in `box`. */
+export function layoutOriginBanner(chart: BannerChart, box: BannerBoxPx, instructions: BannerInstructions): BannerLayout {
+    const gapPx = Math.round(ORIGIN_GAP_BOARD_INFO_TO_INSTRUCTIONS_MM * PIXELS_PER_MM);
+    const minWidthPx = Math.max(1, Math.round(12 * PIXELS_PER_MM));
+    const frame = layoutBannerFrame(chart, box, gapPx + minWidthPx);
+    const widthPx = frame.infoLeft - gapPx - frame.besideLogoX;
+    if (widthPx < minWidthPx) {
+        throw new Error(
+            `Origin banner columns do not fit side by side in ${(box.right - box.left) / PIXELS_PER_MM} mm (${chartLabel(chart)}); shorten the chart-info text or reduce the gaps.`,
+        );
+    }
+    const measure = instructions === 'guide' ? pdfLabels.originMeasureGuide : pdfLabels.originMeasureChart;
+    const {bodyFontPx, bodyLineLead} = BANNER_TYPE_PX;
+    const instructionLines = wrapHelvetica(interpolate(pdfLabels.originInstructionsBody, {measure}), bodyFontPx, false, widthPx);
+    const instructionsBottom = frame.bodyY + instructionLines.length * bodyLineLead;
+    return {...frame, instructionLines, bottom: Math.max(frame.bottom, instructionsBottom + BELOW_GAP_PX)};
+}
+
+/** A print-shop board's banner, without instructions. Throws when the chart info would wrap or reach the logo. */
+export function layoutCompactBanner(chart: BannerChart, box: BannerBoxPx): BannerLayout {
+    const frame = layoutBannerFrame(chart, box, 0);
+    // The write-in line is two more pieces.
+    if (frame.boardInfoLines.length > pdfLabels.originChartInfo.lines.length + 2) {
+        throw new Error(`The compact banner's chart info wraps in its box (${chartLabel(chart)}).`);
+    }
+    if (frame.infoLeft < frame.besideLogoX) {
+        throw new Error(`The compact banner's chart info runs into the logo (${chartLabel(chart)}).`);
+    }
+    return frame;
 }
 
 /** Reserved strips (mm) by sheet size; the version is fixed for the whole run, so the size is the key. */
@@ -288,46 +239,29 @@ export function originBannerReserveMm(paperWMm: number, paperHMm: number): numbe
     const key = `${paperWMm}x${paperHMm}`;
     let mm = reserveMmBySheet.get(key);
     if (mm === undefined) {
-        const layout = layoutOriginBanner({
-            instructions: 'chart',
-            paperWMm,
-            paperHMm,
+        const largest = {
             version: APP_VERSION_DISPLAY,
             squareLengthMm: CHARUCO_SQUARE_MM_MAX,
             squaresX: BOARD_GRID_MAX,
             squaresY: BOARD_GRID_MAX,
-        });
-        mm = originBannerStripPx(layout) / PIXELS_PER_MM;
+        };
+        const {top, bottom} = layoutOriginBanner(largest, sheetSafeRectPx(paperWMm, paperHMm, PIXELS_PER_MM), 'chart');
+        mm = (bottom - top) / PIXELS_PER_MM;
         reserveMmBySheet.set(key, mm);
     }
     return mm;
 }
 
-/** Inputs that set a compact banner's size: everything but its box. */
-export type CompactBannerParams = Omit<
-    OriginBannerLayoutParams,
-    'variant' | 'box' | 'paperWMm' | 'paperHMm' | 'instructions'
->;
-
-const COMPACT_PROBE_RIGHT_PX = 1e6;
-
-function layoutCompactProbe(params: CompactBannerParams): OriginBannerLayout {
-    return layoutOriginBanner({
-        ...params,
-        paperWMm: 0,
-        paperHMm: 0,
-        variant: 'compact',
-        box: {leftPx: 0, rightPx: COMPACT_PROBE_RIGHT_PX, topPx: 0},
-    });
-}
+/** A box so wide that the compact banner never wraps in it. */
+const COMPACT_PROBE_BOX: BannerBoxPx = {left: 0, top: 0, right: 1e6};
 
 /** Narrowest box (px) the compact banner fits without wrapping: logo, gap, widest chart-info line, gap, QR. */
-export function compactBannerMinWidthPx(params: CompactBannerParams): number {
-    const layout = layoutCompactProbe(params);
-    return Math.ceil(layout.instrLeft + (COMPACT_PROBE_RIGHT_PX - layout.infoLeft));
+export function compactBannerMinWidthPx(chart: BannerChart): number {
+    const {besideLogoX, infoLeft} = layoutCompactBanner(chart, COMPACT_PROBE_BOX);
+    return Math.ceil(besideLogoX + (COMPACT_PROBE_BOX.right - infoLeft));
 }
 
 /** Compact banner height (mm) from its top through the gap below it; it does not depend on the box width. */
-export function compactBannerHeightMm(params: CompactBannerParams): number {
-    return layoutCompactProbe(params).bottom / PIXELS_PER_MM;
+export function compactBannerHeightMm(chart: BannerChart): number {
+    return layoutCompactBanner(chart, COMPACT_PROBE_BOX).bottom / PIXELS_PER_MM;
 }

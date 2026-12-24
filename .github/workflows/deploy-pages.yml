@@ -4,7 +4,8 @@ name: Deploy site to GitHub Pages
 # one deployment. A push that changed package.json's version ships that exact version, so
 # to choose the next release set it yourself (`npm version 2.1.0 --no-git-tag-version`
 # updates the lockfile too); any other push is patch-bumped and the bump committed back.
-# workflow_dispatch builds the committed version as-is.
+# workflow_dispatch builds the committed version as-is, from the branch's latest commit when the run
+# starts: a manual run that waited behind a merge must not put the older version live.
 #
 # The bump commit is pushed with GITHUB_TOKEN, which never triggers workflows. Its
 # [skip ci] marker keeps that true if the push is ever switched to a PAT or app token.
@@ -16,10 +17,8 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+# Each job asks for what it needs.
+permissions: {}
 
 concurrency:
   group: pages
@@ -32,10 +31,11 @@ jobs:
     # workflow permissions to allow write, and branch protection must let the Actions bot push.
     permissions:
       contents: write
-      pages: write
-      id-token: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          # Empty is the default, the pushed commit.
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || '' }}
 
       - uses: actions/setup-node@v6
         with:
@@ -98,6 +98,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

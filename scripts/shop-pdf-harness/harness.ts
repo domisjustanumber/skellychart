@@ -2,7 +2,7 @@
  * Exposes `window.buildShopPdf` for scripts/check-shop-pdf.ts: renders a print-shop sheet and builds its
  * PDF with the app's own code, returning the PDF as base64 with the boxes it was given.
  */
-import type {ShopPrintOptions, ShopSizeChoice} from '../../src/print/charucoDocUrl.js';
+import type {ShopPrintOptions, ShopSizeChoice} from '../../src/print/shopSizes.js';
 import {shopSheetLayout} from '../../src/print/shopLayout.js';
 import {renderShopPrintSvg, SHOP_CMYK_BY_RGB, shopPdfProperties} from '../../src/print/shopSheet.js';
 import {buildPdfBlobFromSvgPages} from '../../src/ui/pdfExport.js';
@@ -20,7 +20,7 @@ async function buildShopPdf(r: Request) {
     if (!layout) {
         throw new Error(`${r.squaresX}×${r.squaresY} at ${r.squareMm} mm does not fit ${r.size.id}`);
     }
-    const sheet = await renderShopPrintSvg({...r, layout});
+    const sheet = renderShopPrintSvg({...r, layout});
     const blob = await buildPdfBlobFromSvgPages(
         [{svg: sheet.svg, widthMm: sheet.mediaMm.w, heightMm: sheet.mediaMm.h}],
         undefined,
@@ -29,7 +29,7 @@ async function buildShopPdf(r: Request) {
                 trimBoxMm: sheet.trimBoxMm,
                 bleedBoxMm: sheet.bleedBoxMm,
                 cmykByRgb: SHOP_CMYK_BY_RGB,
-                ...shopPdfProperties({...r, layout, chartUrl: sheet.chartUrl}),
+                ...shopPdfProperties({...r, layout}, sheet.chartUrl),
             },
         },
     );

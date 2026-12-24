@@ -16,10 +16,9 @@ import {compareChartVersions, parseChartVersion} from '../print/chartVersion.js'
 import {
     buildCharucoDocumentationUrl,
     parseCharucoQrSearchParams,
-    shopStandardBleedMm,
     type PrintMode,
 } from '../print/charucoDocUrl.js';
-import {SHOP_SQUARE_MM_MAX, shopSizeById} from '../print/shopSizes.js';
+import {SHOP_SQUARE_MM_MAX, shopSizeById, shopStandardBleedMm} from '../print/shopSizes.js';
 import {shopSheetLayout, smallestFittingShopSize} from '../print/shopLayout.js';
 import {clampInt, linkTarget, showSquare, snapSquareForMode, state, wantShownSquare} from './appState.js';
 import {byId} from './dom.js';

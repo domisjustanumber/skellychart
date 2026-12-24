@@ -164,7 +164,7 @@ function svgTapeLabel(
 
 export async function renderCharucoPrintSvgCore(params: PrintSvgAssemblyParams): Promise<PrintSvgResult> {
     const ppm = PIXELS_PER_MM;
-    const {chart, maxSheets, qrSvgFragment, logoSvgInner, chartUrl} = params;
+    const {chart, maxSheets, qrSvgFragment, chartUrl} = params;
     const {paperId, squaresX, squaresY, squareMm: squareLengthMm, tiling} = chart;
     const {paperWMm, paperHMm} = tiling;
     const pages = buildPageSpecs(squaresX, squaresY, tiling).slice(0, maxSheets);
@@ -186,7 +186,7 @@ export async function renderCharucoPrintSvgCore(params: PrintSvgAssemblyParams):
     // loses a px.
     const bannerOnChart = tiling.bannerReserveMm > 0;
     const originTopReservePx = Math.round(tiling.bannerReserveMm * ppm);
-    const bannerInputs: OriginBannerInputs = {squaresX, squaresY, squareLengthMm, logoSvgInner, qrSvgFragment};
+    const bannerInputs: OriginBannerInputs = {squaresX, squaresY, squareLengthMm, qrSvgFragment};
 
     const headerLeft = interpolate(pdfLabels.sheetHeaderBrand, {url: chartUrl});
     const headerMiddle = interpolate(pdfLabels.sheetHeaderChart, {

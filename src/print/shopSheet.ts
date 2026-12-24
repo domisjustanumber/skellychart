@@ -24,7 +24,6 @@ import {
     SHOP_CROP_MARK_LENGTH_MM,
     shopMediaMarginMm,
 } from './shopSizes.js';
-import {resolveLogoForPrint} from './svgDocument.js';
 import {printedBoard, svgCornerMarker} from './svgPrimitives.js';
 import {svgRootOuterSizeAttrsUnit, svgSheetRoot} from './svgUtils.js';
 
@@ -82,7 +81,6 @@ export interface ShopSheetParams {
     options: ShopPrintOptions;
     /** Chart link the QR encodes (with the shop `t` field). */
     qrSvgFragment: string;
-    logoSvgInner: string;
     version?: string;
 }
 
@@ -191,10 +189,7 @@ export function renderShopSheetSvg(p: ShopSheetParams): ShopSheetSvg {
     };
 }
 
-/**
- * Renders the print-shop sheet with its QR (the shop link) and logo. Refuses without the logo: a shop
- * board is printed once, at cost, so it must not go out incomplete.
- */
+/** Renders the print-shop sheet with its QR (the shop link). */
 export async function renderShopPrintSvg(params: {
     squaresX: number;
     squaresY: number;
@@ -211,15 +206,10 @@ export async function renderShopPrintSvg(params: {
         {kind: 'shop', size: params.size, options: params.options},
     );
     const qrSvgFragment = generateQrSvgFragment(chartUrl);
-    const logoSvgInner = await resolveLogoForPrint();
-    if (!logoSvgInner) {
-        throw new Error('The FreeMoCap logo did not load, so the print-shop file was not made. Reload the page and try again.');
-    }
     return {
         ...renderShopSheetSvg({
             ...params,
             qrSvgFragment,
-            logoSvgInner,
         }),
         chartUrl,
     };

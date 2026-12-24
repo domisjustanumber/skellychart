@@ -12,28 +12,21 @@
  * measured with fixed Helvetica metrics, so the hashes do not depend on the machine's fonts. Outside Vite
  * the version is `0.0.0-dev`.
  */
+import './useLogo.js';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import type {PaperId} from '../src/print/papers.js';
+import {maxSquareMmForGridAndPages, printedLayout, resolveDistancePrintPlan} from '../src/print/charucoLayout.js';
+import {paperById, PAPERS, type PaperId} from '../src/print/papers.js';
+import {shopSheetLayout} from '../src/print/shopLayout.js';
+import {renderShopPrintSvg, SHOP_CMYK_BY_RGB, shopPdfProperties} from '../src/print/shopSheet.js';
+import {renderCharucoPrintSvg} from '../src/print/svgDocument.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const GOLDEN_FILE = path.join(ROOT, 'scripts/golden.json');
 const GOLDEN_NAME = path.relative(ROOT, GOLDEN_FILE);
 const update = process.argv.includes('--update');
-
-process.env.CHARUCO_LOGO_FILE = path.join(ROOT, 'public/freemocap-logo.svg');
-
-const {
-    maxSquareMmForGridAndPages,
-    printedLayout,
-    resolveDistancePrintPlan,
-} = await import('../src/print/charucoLayout.js');
-const {PAPERS, paperById} = await import('../src/print/papers.js');
-const {renderCharucoPrintSvg} = await import('../src/print/svgDocument.js');
-const {shopSheetLayout} = await import('../src/print/shopLayout.js');
-const {renderShopPrintSvg, SHOP_CMYK_BY_RGB, shopPdfProperties} = await import('../src/print/shopSheet.js');
 
 interface GoldenCase {
     key: string;

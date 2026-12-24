@@ -72,6 +72,8 @@ export default defineConfig(({command}) => ({
     },
     define: {
         __APP_VERSION__: JSON.stringify(resolveAppVersion(command)),
+        // Built in rather than fetched, so that no chart can print without it.
+        __FREEMOCAP_LOGO_SVG__: JSON.stringify(readFileSync(join(process.cwd(), 'public/freemocap-logo.svg'), 'utf8')),
         __DEV_LAN_IP__: JSON.stringify(command === 'serve' ? resolveDevLanIpv4() : null),
     },
 }));

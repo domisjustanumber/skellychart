@@ -35,11 +35,6 @@ export interface PrintSvgAssemblyParams extends PrintSvgOptions {
     qrSvgFragment: string;
     /** Chart link the QR encodes; also printed in every sheet's header. */
     chartUrl: string;
-    /**
-     * Inner markup only (no outer `<svg>`); nested on the sheet for Inkscape/browser compatibility.
-     * `null` when the logo did not load: the banner then leaves its box empty.
-     */
-    logoSvgInner: string | null;
 }
 
 export interface PrintSvgResult {

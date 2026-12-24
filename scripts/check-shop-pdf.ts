@@ -10,6 +10,7 @@
  * b + 6 mm outside the TrimBox in page space (so the board is 1:1); and the chart link in the keywords
  * reopens the board.
  */
+import {LOGO_SVG} from './useLogo.js';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright-core';
@@ -47,7 +48,7 @@ const OPTION_SETS: {name: string; options: ShopPrintOptions}[] = [
 const server = await createServer({
     configFile: false,
     root: path.join(ROOT, 'scripts/shop-pdf-harness'),
-    publicDir: path.join(ROOT, 'public'),
+    define: {__FREEMOCAP_LOGO_SVG__: JSON.stringify(LOGO_SVG)},
     logLevel: 'error',
     server: {port: 0, strictPort: false, fs: {allow: [ROOT]}},
 });

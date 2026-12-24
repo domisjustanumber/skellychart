@@ -7,6 +7,7 @@
  * PrintScaling None; and every black square drawn at its exact size, where the sheet's SVG has it. The SVGs
  * themselves are guarded by `check:golden`.
  */
+import './useLogo.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';

@@ -6,6 +6,7 @@
 import {APP_VERSION_DISPLAY} from '../appVersion.js';
 import {PIXELS_PER_MM} from './constants.js';
 import {pdfLabels} from './labels.js';
+import {LOGO_SVG_INNER} from './logoSvg.js';
 import {layoutOriginBanner, type OriginBannerLayout, type OriginBannerLayoutParams} from './originBannerLayout.js';
 import {SKELLY_LOGO_VIEWBOX_H, SKELLY_LOGO_VIEWBOX_W} from './skellyLogo.js';
 import {type SvgTextEmitter, svgTextLines} from './svgPrimitives.js';
@@ -15,8 +16,6 @@ export interface OriginBannerInputs {
     squaresX: number;
     squaresY: number;
     squareLengthMm: number;
-    /** Inner logo markup; `null` when the logo did not load, which leaves its box empty. */
-    logoSvgInner: string | null;
     qrSvgFragment: string;
 }
 
@@ -27,7 +26,7 @@ export interface OriginBannerInputs {
  */
 export function svgOriginBannerParts(
     b: OriginBannerLayout,
-    art: {logoSvgInner: string | null; qrSvgFragment: string},
+    art: {qrSvgFragment: string},
     emitText?: SvgTextEmitter,
 ): string[] {
     const {titleFontPx, bodyFontPx, writeInBox} = b;
@@ -36,12 +35,8 @@ export function svgOriginBannerParts(
         svgTextLines([{text: b.boardTitle, x: b.boardInfoRight, y: b.bannerTextTop}], {fontPx: titleFontPx, bold: true, anchor: 'end'}, emitText),
         svgTextLines(b.boardInfoLines.map(({text, right, y}) => ({text, x: right, y})), {fontPx: bodyFontPx, anchor: 'end'}, emitText),
         `<rect x="${writeInBox.x + sw / 2}" y="${writeInBox.y + sw / 2}" width="${writeInBox.w - sw}" height="${writeInBox.h - sw}" fill="#fff" stroke="#000" stroke-width="${sw}"/>`,
+        `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" x="${b.bannerLeft}" y="${b.bannerTitleTop}" width="${b.logoWidthPx}" height="${b.logoHeightPx}" viewBox="0 0 ${SKELLY_LOGO_VIEWBOX_W} ${SKELLY_LOGO_VIEWBOX_H}" preserveAspectRatio="xMidYMin meet" overflow="hidden">${LOGO_SVG_INNER}</svg>`,
     ];
-    if (art.logoSvgInner) {
-        parts.push(
-            `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd" x="${b.bannerLeft}" y="${b.bannerTitleTop}" width="${b.logoWidthPx}" height="${b.logoHeightPx}" viewBox="0 0 ${SKELLY_LOGO_VIEWBOX_W} ${SKELLY_LOGO_VIEWBOX_H}" preserveAspectRatio="xMidYMin meet" overflow="hidden">${art.logoSvgInner}</svg>`,
-        );
-    }
     if (b.instLines.length > 0) {
         parts.push(
             svgTextLines([{text: pdfLabels.originInstructionsTitle, x: b.instrLeft, y: b.bannerTextTop}], {fontPx: titleFontPx, bold: true}, emitText),

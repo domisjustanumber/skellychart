@@ -7,7 +7,12 @@
     <script>
       (function () {
         var KEY = 'skellychart-theme';
-        var p = localStorage.getItem(KEY);
+        var p = null;
+        try {
+          p = localStorage.getItem(KEY);
+        } catch (e) {
+          // Storage blocked: follow the system, as theme.ts does.
+        }
         var resolved = 'dark';
         if (p === 'light') resolved = 'light';
         else if (p === 'dark') resolved = 'dark';

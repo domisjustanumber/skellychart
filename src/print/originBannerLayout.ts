@@ -93,10 +93,7 @@ export interface OriginBannerLayout {
     bannerTitleTop: number;
     /** `hanging` baseline of the column titles. */
     bannerTextTop: number;
-    /**
-     * Logo box at `bannerLeft`, `bannerTitleTop`. It is kept when the logo did not load, so the banner is
-     * still the height tiling reserved.
-     */
+    /** Logo box at `bannerLeft`, `bannerTitleTop`. */
     logoWidthPx: number;
     logoHeightPx: number;
     qrX: number;

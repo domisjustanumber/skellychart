@@ -3,6 +3,7 @@
  * cap, the bleed choices and page sizes, outlined text, the board geometry and the rendered sheet SVG. The
  * compact banner is checked with the home banner (`scripts/check-banner.ts`).
  */
+import './useLogo.js';
 import fs from 'node:fs';
 import {DEV_APP_VERSION, displayAppVersion} from '../src/appVersion.js';
 import {parseCharucoQrSearchParams, SHOP_SIZE_LINK_CODES, shopStandardBleedMm} from '../src/print/charucoDocUrl.js';
@@ -32,6 +33,7 @@ import {
     smallestFittingShopSize,
     snapShopSquareMm,
 } from '../src/print/shopLayout.js';
+import {renderShopPrintSvg, SHOP_CMYK_BY_RGB, SHOP_RICH_BLACK_FILL} from '../src/print/shopSheet.js';
 import {
     SHOP_CROP_MARK_LENGTH_MM,
     SHOP_CROP_MARK_MARGIN_MM,
@@ -313,9 +315,6 @@ for (const [squareMm, area, limit] of [[101, 88, '8×11'], [50, 391, '17×23'], 
 }
 
 // Shop sheet SVG: every size × bleed × crop marks, font-free, sized to the page, 1:1, marks where they belong.
-process.env.CHARUCO_LOGO_FILE = new URL('../public/freemocap-logo.svg', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
-const {renderShopPrintSvg, SHOP_CMYK_BY_RGB, SHOP_RICH_BLACK_FILL} = await import('../src/print/shopSheet.js');
-
 /** Every colour an SVG paints (fill / stroke attributes and visible style rules), as `r,g,b`. */
 function paintedColours(svg: string): Set<string> {
     const toRgb = (c: string): string | null => {

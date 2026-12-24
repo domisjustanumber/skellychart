@@ -12,3 +12,6 @@ declare const __APP_VERSION__: string;
  * was opened through `localhost`. Read only in the browser (see `src/print/qrLinkTarget.ts`).
  */
 declare const __DEV_LAN_IP__: string | null;
+
+/** The text of `public/freemocap-logo.svg`, injected by Vite's `define` in `vite.config.ts`. See `src/print/logoSvg.ts`. */
+declare const __FREEMOCAP_LOGO_SVG__: string;

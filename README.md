@@ -28,10 +28,11 @@ Serve `dist/` with any static file host; Vite is configured with `base: './'` fo
 - **`npm run check:shop`** (`scripts/check-shop.ts`): the print-shop size catalogue and frozen size codes, page sizes for every bleed, outlined text, the compact banner, the board geometry and end-stops, the presets, and every rendered shop sheet SVG, including where its board is drawn and what its QR code says.
 - **`npm run check:golden`** (`scripts/check-golden.ts`): the printed SVGs of the home ("My printer") charts and of four print-shop boards match `scripts/golden.json`. Only for a deliberate change to printed output, run **`npm run check:golden -- --update`** and commit the result.
 
-`npm run check:all` runs the build and then two checks of the real PDFs, which need Chrome (via `playwright-core`; set `PLAYWRIGHT_CHANNEL=msedge` for Edge). Pull requests and releases run it too.
+`npm run check:all` runs the build and then three checks that need Chrome (via `playwright-core`; set `PLAYWRIGHT_CHANNEL=msedge` for Edge). Pull requests and releases run it too.
 
 - **`npm run check:home-pdf`** (`scripts/check-home-pdf.ts`): saves home PDFs from the app itself and checks that the assembly guide comes first, the pages are the size of the paper, print scaling is off, and every black square is exactly its size and in its place.
 - **`npm run check:shop-pdf`** (`scripts/check-shop-pdf.ts`): builds print-shop PDFs and checks their page boxes, crop marks, CMYK colours, that they carry no fonts, and their link.
+- **`npm run check:startup`** (`scripts/check-startup.ts`): the app works when the browser blocks site storage, only a chart link brings up the scan card, a reload keeps the distance preset, and a chart has its logo when the logo file cannot be downloaded.
 
 ## Pull requests and dependencies
 

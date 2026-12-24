@@ -71,7 +71,7 @@ jobs:
             echo "package.json version set by this push (${PREV:-none} → $CUR); building it as-is"
           fi
 
-      # check:all is the build plus the PDF checks, which use the runner's Chrome.
+      # check:all is the build plus the PDF and start-up checks, which use the runner's Chrome.
       - name: Build and check site
         run: npm run check:all
 

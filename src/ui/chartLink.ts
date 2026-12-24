@@ -11,6 +11,7 @@ import {
     CHARUCO_SQUARE_MM_MIN,
     snapSquareMm,
     workingDistanceTierFromSquareLengthMm,
+    type WorkingDistanceTierId,
 } from '../print/charucoLayout.js';
 import {compareChartVersions, parseChartVersion} from '../print/chartVersion.js';
 import {
@@ -35,17 +36,27 @@ let qrVersionBannerMessage: string | null = null;
  */
 let linkSquareMm: number | null = null;
 
+/** What this tab's history entry remembers, so that a reload is not taken for a scan or for a link to a custom board. */
+interface ChartHistoryState {
+    /** The scan card was shown, or the app wrote the address itself. */
+    skScanSeen?: boolean;
+    /** The distance whose preset the address holds; `null` for a board the user set. */
+    skPreset?: WorkingDistanceTierId | null;
+}
+
 /** Keeps the address bar's packed chart query (`b`) in step with the QR / exported chart; drops legacy keys. */
 function syncAddressBarChartQuery(): void {
     const {squaresX, squaresY} = state;
     const u = new URL(buildCharucoDocumentationUrl(window.location.href, squaresX, squaresY, state.squareMm, linkTarget()));
     const next = `${u.pathname}${u.search}${u.hash}`;
     const cur = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (next === cur) {
+    const entry = history.state as ChartHistoryState | null;
+    const skPreset = state.autoGrid ? state.distanceId : null;
+    if (next === cur && entry?.skPreset === skPreset) {
         return;
     }
     try {
-        window.history.replaceState(history.state, '', next);
+        window.history.replaceState({...entry, skScanSeen: true, skPreset}, '', next);
     } catch {
         // Rate-limited (WebKit throws past 100 calls in 30 s); the next change writes it again.
     }
@@ -139,6 +150,7 @@ export function applyQrQueryFromLocation(): void {
     const sp = new URLSearchParams(window.location.search);
     const parsed = parseCharucoQrSearchParams(sp);
     const warnings: string[] = [];
+    const entry = history.state as ChartHistoryState | null;
 
     const currentVersion = parseChartVersion(APP_VERSION);
     if (
@@ -156,8 +168,7 @@ export function applyQrQueryFromLocation(): void {
     }
 
     if (parsed.squaresX !== null || parsed.squaresY !== null || parsed.squareLengthMm !== null) {
-        const seen = (history.state as {skScanSeen?: boolean} | null)?.skScanSeen === true;
-        if (!seen && parsed.squaresX !== null && parsed.squaresY !== null && parsed.squareLengthMm !== null) {
+        if (!entry?.skScanSeen && parsed.squaresX !== null && parsed.squaresY !== null && parsed.squareLengthMm !== null) {
             scannedChart = {
                 squaresX: parsed.squaresX,
                 squaresY: parsed.squaresY,
@@ -165,7 +176,7 @@ export function applyQrQueryFromLocation(): void {
                 shop: parsed.printMode === 'shop',
                 banner: parsed.banner,
             };
-            history.replaceState({...(history.state as object | null), skScanSeen: true}, '');
+            history.replaceState({...entry, skScanSeen: true}, '');
         }
         state.autoGrid = false;
         if (parsed.squaresX !== null) {
@@ -207,6 +218,11 @@ export function applyQrQueryFromLocation(): void {
         // A link is not a slider: pick the largest distance whose minimum this square length meets.
         state.distanceId = workingDistanceTierFromSquareLengthMm(state.squareMm);
         linkSquareMm = state.squareMm !== linkedSquareMm ? linkedSquareMm : null;
+    }
+    // A reloaded preset stays one, at its own distance (its square length can also meet a longer one's minimum).
+    if (parsed.squaresX !== null && entry?.skPreset) {
+        state.autoGrid = true;
+        state.distanceId = entry.skPreset;
     }
 
     qrVersionBannerMessage = warnings.length ? warnings.join(' ') : null;
